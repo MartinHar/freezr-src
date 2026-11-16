@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { placeLabel, placeToolbar } from "../../overlay/placement";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import { emptyDoc, type Doc } from "../../editor/history";
+import { placeLabel } from "../../overlay/placement";
 import {
   HANDLES,
   createFromDrag,
@@ -17,11 +18,11 @@ import {
   type Rect,
   type Size,
 } from "../../overlay/selection";
+import { Editor } from "./Editor";
 import { Loupe } from "./Loupe";
 
 /** Half size of a handle's hit area, in CSS pixels. */
 const HANDLE_HIT = 8;
-const TOOLBAR_SIZE = { width: 360, height: 44 };
 const LABEL_HEIGHT = 22;
 
 type Drag =
@@ -65,6 +66,9 @@ export function SelectionLayer({
   onPhaseChange,
 }: Props) {
   const [selection, setSelection] = useState<Rect | null>(null);
+  // Annotations of this capture; kept when going back to adjust the selection.
+  const [doc, setDocState] = useState<Doc>(emptyDoc);
+  const setDoc = useCallback((update: (d: Doc) => Doc) => setDocState(update), []);
   const [phase, setPhase] = useState<Phase>("selecting");
   const [drag, setDrag] = useState<Drag | null>(null);
   const [cursor, setCursor] = useState<Point | null>(null); // CSS pixels
@@ -91,6 +95,7 @@ export function SelectionLayer({
   useEffect(() => {
     if (clearToken === firstToken.current) return;
     setSelection(null);
+    setDocState(emptyDoc());
     setPhase("selecting");
     setDrag(null);
   }, [clearToken]);
@@ -106,8 +111,10 @@ export function SelectionLayer({
       if (key === "Escape") {
         event.preventDefault();
         if (phase === "editing") setPhase("selecting");
-        else if (selection) setSelection(null);
-        else onCancel();
+        else if (selection) {
+          setSelection(null);
+          setDocState(emptyDoc());
+        } else onCancel();
         return;
       }
       if (phase !== "selecting") return;
@@ -199,7 +206,6 @@ export function SelectionLayer({
   const label = selection ? labelText(selection) : "";
   const labelSize = { width: label.length * 8 + 16, height: LABEL_HEIGHT };
   const labelPos = css ? placeLabel(css, labelSize, viewport) : null;
-  const toolbarPos = css && phase === "editing" ? placeToolbar(css, TOOLBAR_SIZE, viewport) : null;
 
   const activeHit =
     drag?.kind === "move" ? "inside" : drag?.kind === "resize" ? drag.handle : hover;
@@ -251,19 +257,16 @@ export function SelectionLayer({
       {drag && cursor && pixel && (
         <Loupe cursor={cursor} pixel={pixel} source={pixelSource} viewport={viewport} />
       )}
-      {toolbarPos && (
-        <div
-          className="toolbar"
-          role="toolbar"
-          aria-label="Annotation tools"
-          data-side={toolbarPos.side}
-          style={{ left: toolbarPos.x, top: toolbarPos.y, ...TOOLBAR_SIZE }}
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <span className="toolbar-placeholder">
-            Annotation tools come in the next step · Esc to adjust
-          </span>
-        </div>
+      {phase === "editing" && selection && (
+        <Editor
+          selection={selection}
+          frame={frame}
+          scale={scale}
+          pixelSource={pixelSource}
+          viewport={viewport}
+          doc={doc}
+          setDoc={setDoc}
+        />
       )}
     </div>
   );

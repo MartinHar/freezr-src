@@ -11,6 +11,12 @@ const handlers = new Map<string, Handler>();
 vi.mock("../../lib/ipc", () => ({
   frameUrl: (id: number, session: number) => `freezr://localhost/frame/${id}?v=${session}`,
   cancelCapture: vi.fn(async () => {}),
+  claimSelection: vi.fn(async () => {}),
+  getSettings: vi.fn(async () => ({
+    annotation: { tools: {}, includeRulersInExport: true },
+  })),
+  setSettings: vi.fn(async () => ({})),
+  copyText: vi.fn(async () => {}),
   getFrozenFrame: vi.fn(async () => null),
   overlayReady: vi.fn(async () => {}),
   overlayPainted: vi.fn(async () => 42.4),

@@ -19,6 +19,7 @@ async function getSettingsValue(): Promise<Settings> {
     saving: { directory: null, format: "png" },
     history: { enabled: true, retention: "days30" },
     recording: { fps: 15 },
+    annotation: { tools: {}, includeRulersInExport: true },
     advanced: { showDockIcon: false, debugLatencyOverlay: false },
   };
 }

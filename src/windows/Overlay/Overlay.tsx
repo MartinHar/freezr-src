@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { detectPlatform } from "../../lib/shortcut";
+import { OverlayContext, type OverlayServices } from "./context";
 import { SelectionLayer } from "./SelectionLayer";
 import {
   cancelCapture,
   claimSelection,
+  getSettings,
+  setSettings,
+  type Settings,
+  type ToolStyle,
   frameUrl,
   getFrozenFrame,
   onWindowEvent,
@@ -58,6 +64,43 @@ export function Overlay({ displayId }: Props) {
   const [pixelSource, setPixelSource] = useState<CanvasImageSource | null>(null);
   const [latency, setLatency] = useState<number | null>(null);
   const [clearToken, setClearToken] = useState(0);
+  const [annotation, setAnnotation] = useState<Settings["annotation"] | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pendingStyles = useRef<Record<string, ToolStyle>>({});
+
+  const toast = useCallback((message: string) => {
+    setToastMessage(message);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMessage(null), 2000);
+  }, []);
+
+  const services: OverlayServices = useMemo(
+    () => ({
+      annotation,
+      toast,
+      isMac: detectPlatform() === "mac",
+      saveToolStyle: (tool, style) => {
+        // Debounced: a slider drag or scroll would otherwise write the file many times.
+        pendingStyles.current[tool] = style;
+        clearTimeout(saveTimer.current);
+        saveTimer.current = setTimeout(() => {
+          const tools = pendingStyles.current;
+          pendingStyles.current = {};
+          setSettings({ annotation: { tools } }).catch((err) =>
+            console.error("Could not save the tool style", err),
+          );
+        }, 400);
+      },
+      setIncludeRulers: (value) => {
+        setSettings({ annotation: { includeRulersInExport: value } }).catch((err) =>
+          console.error("Could not save the ruler setting", err),
+        );
+      },
+    }),
+    [annotation, toast],
+  );
 
   useEffect(() => {
     async function show(next: FrameMeta) {
@@ -66,6 +109,10 @@ export function Overlay({ displayId }: Props) {
       session.current = next.session;
       setLatency(null);
       setPixelSource(null);
+      // Remembered tool styles for this capture (cheap; not on the hot path).
+      getSettings()
+        .then((s) => setAnnotation(s.annotation))
+        .catch((err) => console.error("Could not load settings", err));
       try {
         let timings: OverlayTimings = { fetchMs: 0, drawMs: 0 };
         if (!next.drawnNatively) {
@@ -158,26 +205,33 @@ export function Overlay({ displayId }: Props) {
   }
 
   return (
-    <div className="overlay">
-      <canvas ref={canvasRef} className="overlay-frame" aria-label="Frozen screen" />
-      {meta && (
-        <SelectionLayer
-          key={meta.session}
-          frame={{ width: meta.width, height: meta.height }}
-          scale={meta.scaleFactor}
-          pixelSource={pixelSource}
-          onCancel={cancel}
-          onClaim={() => {
-            claimSelection(displayId).catch(() => {});
-          }}
-          clearToken={clearToken}
-        />
-      )}
-      {latency !== null && (
-        <div className="latency-badge" role="status">
-          Capture latency: {Math.round(latency)} ms
-        </div>
-      )}
-    </div>
+    <OverlayContext.Provider value={services}>
+      <div className="overlay">
+        <canvas ref={canvasRef} className="overlay-frame" aria-label="Frozen screen" />
+        {meta && (
+          <SelectionLayer
+            key={meta.session}
+            frame={{ width: meta.width, height: meta.height }}
+            scale={meta.scaleFactor}
+            pixelSource={pixelSource}
+            onCancel={cancel}
+            onClaim={() => {
+              claimSelection(displayId).catch(() => {});
+            }}
+            clearToken={clearToken}
+          />
+        )}
+        {latency !== null && (
+          <div className="latency-badge" role="status">
+            Capture latency: {Math.round(latency)} ms
+          </div>
+        )}
+        {toastMessage && (
+          <div className="toast" role="status" aria-live="polite">
+            {toastMessage}
+          </div>
+        )}
+      </div>
+    </OverlayContext.Provider>
   );
 }

@@ -90,3 +90,30 @@ export function placeLoupe(cursor: Point, loupe: Size, viewport: Size): Placemen
 export function overlaps(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
+
+export type PopoverSide = "below" | "above";
+
+/**
+ * Popover next to a toolbar button: on the preferred side when it fits,
+ * otherwise on the side with more room; shifted sideways to stay on screen.
+ * `shiftX` is the offset from being centred on the anchor.
+ */
+export function placePopover(
+  anchor: Rect,
+  popover: Size,
+  viewport: Size,
+  preferred: PopoverSide,
+): { side: PopoverSide; shiftX: number } {
+  const roomBelow = viewport.height - (anchor.y + anchor.height) - GAP - MARGIN;
+  const roomAbove = anchor.y - GAP - MARGIN;
+  const fitsBelow = popover.height <= roomBelow;
+  const fitsAbove = popover.height <= roomAbove;
+  let side: PopoverSide;
+  if (preferred === "below")
+    side = fitsBelow || (!fitsAbove && roomBelow >= roomAbove) ? "below" : "above";
+  else side = fitsAbove || (!fitsBelow && roomAbove >= roomBelow) ? "above" : "below";
+
+  const centred = anchor.x + anchor.width / 2 - popover.width / 2;
+  const x = clamp(centred, MARGIN, viewport.width - popover.width - MARGIN);
+  return { side, shiftX: x - centred };
+}

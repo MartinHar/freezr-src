@@ -5,20 +5,50 @@
 //! so files written by older versions (missing fields) still load, and later
 //! steps can add fields without a migration.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const STORE_FILE: &str = "settings.json";
 pub const SETTINGS_KEY: &str = "settings";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub shortcuts: Shortcuts,
     pub saving: Saving,
     pub history: History,
     pub recording: Recording,
+    pub annotation: Annotation,
     pub advanced: Advanced,
+}
+
+/// Last-used style of one annotation tool, in logical (CSS) pixels.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolStyle {
+    pub color: String,
+    pub width: f64,
+    pub font_size: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Annotation {
+    /// By tool name (`arrow`, `text`, …). Missing tools use the frontend defaults.
+    pub tools: BTreeMap<String, ToolStyle>,
+    /// Whether rulers are drawn into exported images (SPEC F8).
+    pub include_rulers_in_export: bool,
+}
+
+impl Default for Annotation {
+    fn default() -> Self {
+        Self {
+            tools: BTreeMap::new(),
+            include_rulers_in_export: true,
+        }
+    }
 }
 
 /// Global hotkeys in Tauri accelerator syntax (for example `CmdOrCtrl+Shift+X`).
@@ -206,6 +236,23 @@ mod tests {
             .merged(&json!({ "saving": { "directory": null } }))
             .unwrap();
         assert_eq!(s.saving.directory, None);
+    }
+
+    #[test]
+    fn tool_styles_merge_per_tool() {
+        let s = Settings::default()
+            .merged(&json!({ "annotation": { "tools": {
+                "arrow": { "color": "#ff0000", "width": 4.0, "fontSize": 20.0 }
+            } } }))
+            .unwrap()
+            .merged(&json!({ "annotation": { "tools": {
+                "text": { "color": "#0000ff", "width": 2.0, "fontSize": 28.0 }
+            } } }))
+            .unwrap();
+        assert_eq!(s.annotation.tools.len(), 2);
+        assert_eq!(s.annotation.tools["arrow"].color, "#ff0000");
+        assert_eq!(s.annotation.tools["text"].font_size, 28.0);
+        assert!(s.annotation.include_rulers_in_export);
     }
 
     #[test]

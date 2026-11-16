@@ -152,3 +152,11 @@ pub fn overlay_failed(app: AppHandle, message: String) {
 pub fn claim_selection(app: AppHandle, display_id: u32) {
     crate::overlay::claim_selection(&app, display_id);
 }
+
+/// Copy text to the clipboard (colour picker hex value).
+#[tauri::command]
+pub fn copy_text(text: String) -> Result<(), String> {
+    arboard::Clipboard::new()
+        .and_then(|mut c| c.set_text(text))
+        .map_err(|e| format!("Could not copy to the clipboard: {e}"))
+}

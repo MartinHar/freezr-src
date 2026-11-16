@@ -6,6 +6,7 @@ import {
   overlaps,
   placeLabel,
   placeLoupe,
+  placePopover,
   placeToolbar,
 } from "./placement";
 import type { Rect } from "./selection";
@@ -135,5 +136,43 @@ describe("placeLoupe", () => {
     const p = placeLoupe({ x: 0, y: 0 }, LOUPE, { width: 150, height: 170 });
     expect(p.x).toBeGreaterThanOrEqual(0);
     expect(p.y).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("placePopover", () => {
+  const POP = { width: 400, height: 260 };
+  const anchor = (x: number, y: number) => ({ x, y, width: 32, height: 32 });
+
+  it("opens on the preferred side when it fits", () => {
+    expect(placePopover(anchor(600, 100), POP, VIEW, "below")).toEqual({
+      side: "below",
+      shiftX: 0,
+    });
+    expect(placePopover(anchor(600, 500), POP, VIEW, "above")).toEqual({
+      side: "above",
+      shiftX: 0,
+    });
+  });
+
+  it("flips above when there is no room below (toolbar near the bottom)", () => {
+    expect(placePopover(anchor(600, 800), POP, VIEW, "below").side).toBe("above");
+  });
+
+  it("flips below when there is no room above (toolbar near the top)", () => {
+    expect(placePopover(anchor(600, 20), POP, VIEW, "above").side).toBe("below");
+  });
+
+  it("shifts sideways to stay on screen", () => {
+    const left = placePopover(anchor(10, 100), POP, VIEW, "below");
+    // Centred would start at 10 + 16 - 200 = -174; it must start at MARGIN.
+    expect(-174 + left.shiftX).toBe(MARGIN);
+    const right = placePopover(anchor(1420, 100), POP, VIEW, "below");
+    expect(1420 + 16 - 200 + right.shiftX + POP.width).toBe(VIEW.width - MARGIN);
+  });
+
+  it("picks the roomier side when neither fits", () => {
+    const tall = { width: 400, height: 2000 };
+    expect(placePopover(anchor(600, 700), tall, VIEW, "below").side).toBe("above");
+    expect(placePopover(anchor(600, 100), tall, VIEW, "above").side).toBe("below");
   });
 });

@@ -138,7 +138,8 @@ pub fn run() {
             ipc::open_screen_recording_settings,
             ipc::restart_app,
             ipc::overlay_failed,
-            ipc::claim_selection
+            ipc::claim_selection,
+            ipc::copy_text
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Freezr app")

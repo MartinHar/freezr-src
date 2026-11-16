@@ -26,10 +26,21 @@ export interface Settings {
   recording: {
     fps: number;
   };
+  annotation: {
+    /** Last-used style per tool, in logical pixels. */
+    tools: Partial<Record<string, ToolStyle>>;
+    includeRulersInExport: boolean;
+  };
   advanced: {
     showDockIcon: boolean;
     debugLatencyOverlay: boolean;
   };
+}
+
+export interface ToolStyle {
+  color: string;
+  width: number;
+  fontSize: number;
 }
 
 /**
@@ -181,4 +192,9 @@ export function onCaptureError(handler: (message: string) => void): Promise<Unli
 /** A selection drag started on this display; Rust tells the other overlays. */
 export function claimSelection(displayId: number): Promise<void> {
   return invoke<void>("claim_selection", { displayId });
+}
+
+/** Copy text to the clipboard (colour picker). */
+export function copyText(text: string): Promise<void> {
+  return invoke<void>("copy_text", { text });
 }

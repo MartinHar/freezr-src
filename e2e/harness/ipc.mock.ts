@@ -1,7 +1,7 @@
 // Stand-in for src/lib/ipc.ts in the browser harness (no Tauri). It serves a
 // generated fixture frame, sends `capture-ready` like Rust does, and records
 // every call in `window.__ipc` so Playwright can assert on them.
-import type { FrameMeta, OverlayTimings } from "../../src/lib/ipc";
+import type { FrameMeta, OverlayTimings, Settings, SettingsPatch } from "../../src/lib/ipc";
 
 export type { FrameMeta, OverlayTimings };
 
@@ -99,4 +99,32 @@ export async function cancelCapture() {
 
 export async function claimSelection(...args: unknown[]) {
   record("claimSelection", ...args);
+}
+
+const settings: Settings = {
+  shortcuts: {
+    captureRegion: "CmdOrCtrl+Shift+X",
+    captureScrolling: "Alt+Shift+S",
+    record: "Alt+Shift+R",
+    openHistory: "Alt+Shift+H",
+  },
+  saving: { directory: null, format: "png" },
+  history: { enabled: true, retention: "days30" },
+  recording: { fps: 15 },
+  annotation: { tools: {}, includeRulersInExport: true },
+  advanced: { showDockIcon: false, debugLatencyOverlay: false },
+};
+
+export async function getSettings(): Promise<Settings> {
+  record("getSettings");
+  return structuredClone(settings);
+}
+
+export async function setSettings(patch: SettingsPatch): Promise<Settings> {
+  record("setSettings", patch);
+  return structuredClone(settings);
+}
+
+export async function copyText(text: string) {
+  record("copyText", text);
 }
