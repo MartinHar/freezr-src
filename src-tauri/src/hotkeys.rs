@@ -281,8 +281,10 @@ impl Hotkeys {
 
         eprintln!("[freezr] hotkey triggered: {action:?}");
         let _ = app.emit("hotkey-triggered", HotkeyTriggered { action });
-        if action == HotkeyAction::OpenHistory {
-            crate::show_main_window(app, crate::MainTab::History);
+        match action {
+            HotkeyAction::OpenHistory => crate::show_main_window(app, crate::MainTab::History),
+            HotkeyAction::CaptureRegion => crate::overlay::trigger_capture(app),
+            HotkeyAction::CaptureScrolling | HotkeyAction::Record => {}
         }
     }
 

@@ -12,8 +12,7 @@ const SETTINGS: &str = "settings";
 const QUIT: &str = "quit";
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    // Capture arrives in step 03; the item is visible but disabled until then.
-    let new_capture = MenuItem::with_id(app, NEW_CAPTURE, "New capture", false, None::<&str>)?;
+    let new_capture = MenuItem::with_id(app, NEW_CAPTURE, "New capture", true, None::<&str>)?;
     let show_history = MenuItem::with_id(app, SHOW_HISTORY, "Show history", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, SETTINGS, "Settings…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, QUIT, "Quit Freezr", true, None::<&str>)?;
@@ -37,6 +36,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
+            NEW_CAPTURE => crate::overlay::trigger_capture(app),
             SHOW_HISTORY => show_main_window(app, MainTab::History),
             SETTINGS => show_main_window(app, MainTab::Settings),
             QUIT => app.exit(0),

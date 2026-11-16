@@ -1,10 +1,23 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { MainWindow } from "./windows/Main/MainWindow";
+import { Overlay } from "./windows/Overlay/Overlay";
+import { PermissionWindow } from "./windows/Permission/PermissionWindow";
 import "./styles.css";
 
+// One frontend bundle for every window; the window label picks the view.
+const label = getCurrentWebviewWindow().label;
+let view: React.ReactNode;
+if (label.startsWith("overlay-")) {
+  document.documentElement.dataset.window = "overlay";
+  view = <Overlay displayId={Number(label.slice("overlay-".length))} />;
+} else if (label === "permission") {
+  view = <PermissionWindow />;
+} else {
+  view = <MainWindow />;
+}
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    <MainWindow />
-  </React.StrictMode>,
+  <React.StrictMode>{view}</React.StrictMode>,
 );

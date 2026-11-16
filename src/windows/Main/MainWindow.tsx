@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { getSettings, onNavigate, type MainTab, type Settings } from "../../lib/ipc";
+import {
+  getSettings,
+  onCaptureError,
+  onNavigate,
+  type MainTab,
+  type Settings,
+} from "../../lib/ipc";
 import { HistoryTab } from "./HistoryTab";
 import { SettingsTab } from "./SettingsTab";
 
@@ -11,6 +17,7 @@ const TABS: { id: MainTab; label: string }[] = [
 export function MainWindow() {
   const [tab, setTab] = useState<MainTab>("history");
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [captureError, setCaptureError] = useState<string | null>(null);
   const tabRefs = useRef<Record<MainTab, HTMLButtonElement | null>>({
     history: null,
     settings: null,
@@ -25,9 +32,9 @@ export function MainWindow() {
   useEffect(() => {
     reloadSettings();
 
-    const unlisten = onNavigate(setTab);
+    const unlisteners = [onNavigate(setTab), onCaptureError(setCaptureError)];
     return () => {
-      unlisten.then((fn) => fn()).catch(() => {});
+      for (const p of unlisteners) p.then((fn) => fn()).catch(() => {});
     };
   }, []);
 
@@ -48,6 +55,14 @@ export function MainWindow() {
 
   return (
     <div className="main-window">
+      {captureError && (
+        <div className="banner banner-error" role="alert">
+          <span>{captureError}</span>
+          <button type="button" className="button-secondary" onClick={() => setCaptureError(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
       <div className="tablist" role="tablist" aria-label="Freezr" onKeyDown={onTabKeyDown}>
         {TABS.map((t) => (
           <button
@@ -79,7 +94,7 @@ export function MainWindow() {
         {tab === "history" ? (
           <HistoryTab settings={settings} />
         ) : (
-          <SettingsTab onSettingsChanged={reloadSettings} />
+          <SettingsTab settings={settings} onSettingsChanged={reloadSettings} />
         )}
       </div>
     </div>

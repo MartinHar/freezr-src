@@ -83,3 +83,66 @@ pub fn register_hotkey(
 pub fn pause_hotkeys(app: AppHandle, paused: bool) {
     app.state::<Hotkeys>().set_paused(&app, paused);
 }
+
+// ---------------------------------------------------------------------------
+// Capture (step 03)
+
+/// Same flow as the capture hotkey (tray item, UI button).
+#[tauri::command]
+pub fn start_capture(app: AppHandle) {
+    crate::overlay::trigger_capture(&app);
+}
+
+/// Hide all overlays and free the frozen frames.
+#[tauri::command]
+pub fn cancel_capture(app: AppHandle) {
+    crate::overlay::cancel(&app);
+}
+
+/// Metadata of the frozen frame for a display; the pixels come from
+/// `freezr://localhost/frame/<display_id>`. `None` when nothing is frozen.
+#[tauri::command]
+pub fn get_frozen_frame(app: AppHandle, display_id: u32) -> Option<crate::overlay::FrameMeta> {
+    crate::overlay::frozen_frame(&app, display_id)
+}
+
+/// The overlay drew its frame and can be shown.
+#[tauri::command]
+pub fn overlay_ready(app: AppHandle, display_id: u32, session: u64) {
+    crate::overlay::overlay_ready(&app, display_id, session);
+}
+
+/// The overlay painted its first visible frame. Returns hotkey → paint in ms.
+#[tauri::command]
+pub fn overlay_painted(
+    app: AppHandle,
+    display_id: u32,
+    session: u64,
+    timings: crate::overlay::OverlayTimings,
+) -> Option<f64> {
+    crate::overlay::overlay_painted(&app, display_id, session, &timings)
+}
+
+/// macOS: open System Settings → Privacy & Security → Screen Recording.
+#[tauri::command]
+pub fn open_screen_recording_settings(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+            None::<&str>,
+        )
+        .map_err(|e| format!("Could not open System Settings: {e}"))
+}
+
+/// Restart the app (needed on macOS after granting Screen Recording).
+#[tauri::command]
+pub fn restart_app(app: AppHandle) {
+    app.restart();
+}
+
+/// The overlay could not load or draw its frame: cancel and tell the user.
+#[tauri::command]
+pub fn overlay_failed(app: AppHandle, message: String) {
+    crate::overlay::fail_from_overlay(&app, &message);
+}

@@ -2,6 +2,7 @@
 // file only, so tests can replace it with `vi.mock("../lib/ipc")`.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 export type ImageFormat = "png" | "jpg";
 export type HistoryRetention = "days7" | "days30" | "last100" | "forever";
@@ -82,4 +83,97 @@ export function registerHotkey(action: HotkeyAction, combo: string): Promise<Hot
 /** Pause global hotkeys while a shortcut field records a new combo. */
 export function pauseHotkeys(paused: boolean): Promise<void> {
   return invoke<void>("pause_hotkeys", { paused });
+}
+
+// ---------------------------------------------------------------------------
+// Capture (step 03)
+
+/** Sent with `capture-ready`; the pixels come from `frameUrl`. */
+export interface FrameMeta {
+  session: number;
+  displayId: number;
+  /** Frame size in device pixels. */
+  width: number;
+  height: number;
+  scaleFactor: number;
+  /** Settings → Advanced → "Show capture latency". */
+  showLatency: boolean;
+  /**
+   * macOS: the frame is already on screen as a native image below this
+   * transparent webview, so the overlay must not fetch or draw it.
+   */
+  drawnNatively: boolean;
+}
+
+/**
+ * URL of the raw RGBA bytes of a frozen frame. Custom protocols are
+ * `freezr://localhost/…` on macOS and `http://freezr.localhost/…` on Windows.
+ */
+export function frameUrl(
+  displayId: number,
+  session: number,
+  userAgent: string = navigator.userAgent,
+): string {
+  const base = /Windows/i.test(userAgent) ? "http://freezr.localhost" : "freezr://localhost";
+  return `${base}/frame/${displayId}?v=${session}`;
+}
+
+export function startCapture(): Promise<void> {
+  return invoke<void>("start_capture");
+}
+
+export function cancelCapture(): Promise<void> {
+  return invoke<void>("cancel_capture");
+}
+
+export function getFrozenFrame(displayId: number): Promise<FrameMeta | null> {
+  return invoke<FrameMeta | null>("get_frozen_frame", { displayId });
+}
+
+/** The overlay drew its frame; Rust shows the window. */
+export function overlayReady(displayId: number, session: number): Promise<void> {
+  return invoke<void>("overlay_ready", { displayId, session });
+}
+
+/** How long the overlay spent on its frame (logged by Rust). */
+export interface OverlayTimings {
+  /** capture-ready received → bytes downloaded. */
+  fetchMs: number;
+  /** putImageData. */
+  drawMs: number;
+}
+
+/** First visible paint. Resolves with hotkey → paint latency in ms. */
+export function overlayPainted(
+  displayId: number,
+  session: number,
+  timings: OverlayTimings,
+): Promise<number | null> {
+  return invoke<number | null>("overlay_painted", { displayId, session, timings });
+}
+
+/** The overlay could not show its frame: Rust cancels and shows the error. */
+export function overlayFailed(message: string): Promise<void> {
+  return invoke<void>("overlay_failed", { message });
+}
+
+export function openScreenRecordingSettings(): Promise<void> {
+  return invoke<void>("open_screen_recording_settings");
+}
+
+export function restartApp(): Promise<void> {
+  return invoke<void>("restart_app");
+}
+
+/** Events sent to this window only (overlays get per-display events). */
+export function onWindowEvent<T>(
+  event: string,
+  handler: (payload: T) => void,
+): Promise<UnlistenFn> {
+  return getCurrentWebviewWindow().listen<T>(event, (e) => handler(e.payload));
+}
+
+/** Capture failed (shown as a banner in the main window). */
+export function onCaptureError(handler: (message: string) => void): Promise<UnlistenFn> {
+  return listen<string>("capture-error", (event) => handler(event.payload));
 }

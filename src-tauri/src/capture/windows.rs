@@ -1,0 +1,149 @@
+//! Windows capture with Windows.Graphics.Capture (via `windows-capture`).
+//! Requires Windows 10 1903+. Untested on real hardware (see PROGRESS.md).
+
+use std::sync::mpsc;
+use std::time::Duration;
+
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO, MONITORINFOEXW};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows_capture::capture::{Context, GraphicsCaptureApiHandler};
+use windows_capture::frame::Frame as WgcFrame;
+use windows_capture::graphics_capture_api::InternalCaptureControl;
+use windows_capture::monitor::Monitor;
+use windows_capture::settings::{
+    ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
+    MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
+};
+
+use super::{CaptureError, DisplayInfo, Frame, ScreenCapturer};
+
+/// How long to wait for the first frame of a display.
+const FRAME_TIMEOUT: Duration = Duration::from_secs(2);
+
+pub struct WindowsCapturer;
+
+type FrameResult = Result<(u32, u32, Vec<u8>), String>;
+
+/// Stable id from the device name (`\\.\DISPLAY1`), FNV-1a.
+fn id_from_device_name(name: &[u16]) -> u32 {
+    let mut hash: u32 = 0x811c_9dc5;
+    for &c in name.iter().take_while(|&&c| c != 0) {
+        for b in c.to_le_bytes() {
+            hash ^= u32::from(b);
+            hash = hash.wrapping_mul(0x0100_0193);
+        }
+    }
+    hash
+}
+
+fn display_info(monitor: &Monitor) -> Option<DisplayInfo> {
+    let hmonitor = HMONITOR(monitor.as_raw_hmonitor());
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    // SAFETY: `info` is a valid MONITORINFOEXW with cbSize set.
+    let ok = unsafe { GetMonitorInfoW(hmonitor, (&raw mut info).cast::<MONITORINFO>()) };
+    if !ok.as_bool() {
+        return None;
+    }
+    let rect = info.monitorInfo.rcMonitor;
+    let (mut dpi_x, mut dpi_y) = (96u32, 96u32);
+    // SAFETY: valid monitor handle and out pointers.
+    let scale =
+        match unsafe { GetDpiForMonitor(hmonitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) } {
+            Ok(()) => f64::from(dpi_x) / 96.0,
+            Err(_) => 1.0,
+        };
+    Some(DisplayInfo::from_physical(
+        id_from_device_name(&info.szDevice),
+        (rect.left, rect.top),
+        (rect.right - rect.left) as u32,
+        (rect.bottom - rect.top) as u32,
+        scale,
+    ))
+}
+
+fn monitors() -> Result<Vec<(Monitor, DisplayInfo)>, CaptureError> {
+    let monitors = Monitor::enumerate()
+        .map_err(|e| CaptureError::Failed(format!("enumerate monitors: {e}")))?;
+    Ok(monitors
+        .into_iter()
+        .filter_map(|m| display_info(&m).map(|d| (m, d)))
+        .collect())
+}
+
+/// Capture handler that keeps the first frame and stops.
+struct OneFrame {
+    tx: Option<mpsc::Sender<FrameResult>>,
+}
+
+impl GraphicsCaptureApiHandler for OneFrame {
+    type Flags = mpsc::Sender<FrameResult>;
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
+        Ok(Self {
+            tx: Some(ctx.flags),
+        })
+    }
+
+    fn on_frame_arrived(
+        &mut self,
+        frame: &mut WgcFrame,
+        capture_control: InternalCaptureControl,
+    ) -> Result<(), Self::Error> {
+        if let Some(tx) = self.tx.take() {
+            let result = frame.buffer().map_err(|e| e.to_string()).map(|buffer| {
+                let (w, h) = (buffer.width(), buffer.height());
+                let mut packed = Vec::new();
+                (w, h, buffer.as_nopadding_buffer(&mut packed).to_vec())
+            });
+            let _ = tx.send(result);
+        }
+        capture_control.stop();
+        Ok(())
+    }
+}
+
+fn capture_monitor(monitor: Monitor, info: DisplayInfo) -> Result<Frame, CaptureError> {
+    let (tx, rx) = mpsc::channel();
+    let settings = Settings::new(
+        monitor,
+        CursorCaptureSettings::WithoutCursor,
+        DrawBorderSettings::WithoutBorder,
+        SecondaryWindowSettings::Default,
+        MinimumUpdateIntervalSettings::Default,
+        DirtyRegionSettings::Default,
+        ColorFormat::Rgba8,
+        tx,
+    );
+    let control = OneFrame::start_free_threaded(settings)
+        .map_err(|e| CaptureError::Failed(format!("start capture: {e}")))?;
+    let received = rx.recv_timeout(FRAME_TIMEOUT);
+    let _ = control.stop();
+    let (width, height, rgba) = match received {
+        Ok(Ok(frame)) => frame,
+        Ok(Err(e)) => return Err(CaptureError::Failed(format!("read frame: {e}"))),
+        Err(_) => return Err(CaptureError::DisplayGone(info.id)),
+    };
+    Ok(Frame {
+        display: info,
+        width,
+        height,
+        rgba,
+        native: None,
+    })
+}
+
+impl ScreenCapturer for WindowsCapturer {
+    fn displays(&self) -> Result<Vec<DisplayInfo>, CaptureError> {
+        Ok(monitors()?.into_iter().map(|(_, d)| d).collect())
+    }
+
+    fn capture(&self, wanted: &DisplayInfo) -> Result<Frame, CaptureError> {
+        let (monitor, info) = monitors()?
+            .into_iter()
+            .find(|(_, d)| d.id == wanted.id)
+            .ok_or(CaptureError::DisplayGone(wanted.id))?;
+        capture_monitor(monitor, info)
+    }
+}

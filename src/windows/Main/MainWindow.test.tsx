@@ -2,12 +2,14 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MainTab, Settings } from "../../lib/ipc";
+import * as ipc from "../../lib/ipc";
 import { MainWindow } from "./MainWindow";
 
 let navigate: ((tab: MainTab) => void) | null = null;
+let captureError: ((message: string) => void) | null = null;
 
-vi.mock("../../lib/ipc", () => ({
-  getSettings: vi.fn(async (): Promise<Settings> => ({
+async function getSettingsValue(): Promise<Settings> {
+  return {
     shortcuts: {
       captureRegion: "Alt+Shift+K",
       captureScrolling: "Alt+Shift+S",
@@ -18,10 +20,22 @@ vi.mock("../../lib/ipc", () => ({
     history: { enabled: true, retention: "days30" },
     recording: { fps: 15 },
     advanced: { showDockIcon: false, debugLatencyOverlay: false },
-  })),
+  };
+}
+
+vi.mock("../../lib/ipc", () => ({
+  getSettings: vi.fn(getSettingsValue),
   getHotkeys: vi.fn(async () => []),
   registerHotkey: vi.fn(),
   pauseHotkeys: vi.fn(async () => {}),
+  setSettings: vi.fn(async (patch: Partial<Settings>) => ({
+    ...(await getSettingsValue()),
+    advanced: { showDockIcon: false, debugLatencyOverlay: true, ...patch.advanced },
+  })),
+  onCaptureError: vi.fn(async (handler: (message: string) => void) => {
+    captureError = handler;
+    return () => {};
+  }),
   onNavigate: vi.fn(async (handler: (tab: MainTab) => void) => {
     navigate = handler;
     return () => {};
@@ -31,6 +45,7 @@ vi.mock("../../lib/ipc", () => ({
 describe("MainWindow", () => {
   beforeEach(() => {
     navigate = null;
+    captureError = null;
   });
 
   it("opens on the History tab with the capture shortcut in the empty state", async () => {
@@ -60,5 +75,26 @@ describe("MainWindow", () => {
     await vi.waitFor(() => expect(navigate).not.toBeNull());
     act(() => navigate?.("settings"));
     expect(screen.getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("shows a capture error as a banner that can be dismissed", async () => {
+    const user = userEvent.setup();
+    render(<MainWindow />);
+    await vi.waitFor(() => expect(captureError).not.toBeNull());
+    act(() => captureError?.("Freezr could not capture the screen. Try again."));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("could not capture the screen");
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("toggles Show capture latency in Settings → Advanced", async () => {
+    const user = userEvent.setup();
+    render(<MainWindow />);
+    await user.click(screen.getByRole("tab", { name: "Settings" }));
+    const box = await screen.findByRole("checkbox", { name: "Show capture latency" });
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    expect(ipc.setSettings).toHaveBeenCalledWith({ advanced: { debugLatencyOverlay: true } });
   });
 });

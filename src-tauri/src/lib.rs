@@ -1,5 +1,7 @@
+mod capture;
 mod hotkeys;
 mod ipc;
+mod overlay;
 mod settings;
 mod tray;
 
@@ -54,6 +56,24 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build())
+        .register_asynchronous_uri_scheme_protocol(
+            capture::store::SCHEME,
+            |ctx, request, responder| {
+                let app = ctx.app_handle().clone();
+                let path = request.uri().path().replace("%2F", "/");
+                // Copying a 4K frame takes a few ms; keep it off the main thread.
+                std::thread::spawn(move || {
+                    let res = app.state::<overlay::CaptureState>().frames.respond(&path);
+                    let response = tauri::http::Response::builder()
+                        .status(res.status)
+                        .header(tauri::http::header::CONTENT_TYPE, res.content_type)
+                        .header("Access-Control-Allow-Origin", "*")
+                        .body(res.body)
+                        .expect("valid response");
+                    responder.respond(response);
+                });
+            },
+        )
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(hotkeys::Hotkeys::on_shortcut)
@@ -69,6 +89,7 @@ pub fn run() {
 
             // Manage the state before registering, so a press during start-up
             // finds it.
+            app.manage(overlay::CaptureState::new(capture::platform_capturer()));
             app.manage(hotkeys::Hotkeys::default());
             app.state::<hotkeys::Hotkeys>()
                 .register_all(handle, &settings.shortcuts);
@@ -77,6 +98,7 @@ pub fn run() {
             });
 
             tray::create(handle)?;
+            overlay::precreate_overlays(handle);
 
             let launched_before = store
                 .get(LAUNCHED_BEFORE_KEY)
@@ -91,11 +113,15 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             // Closing the main window hides it; the app keeps running in the tray.
-            if let WindowEvent::CloseRequested { api, .. } = event
-                && window.label() == MAIN_WINDOW
-            {
-                api.prevent_close();
-                let _ = window.hide();
+            // Closing an overlay (for example ⌘W) cancels the capture instead.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == MAIN_WINDOW {
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else if window.label().starts_with("overlay-") {
+                    api.prevent_close();
+                    overlay::cancel(window.app_handle());
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -103,7 +129,15 @@ pub fn run() {
             ipc::set_settings,
             ipc::get_hotkeys,
             ipc::register_hotkey,
-            ipc::pause_hotkeys
+            ipc::pause_hotkeys,
+            ipc::start_capture,
+            ipc::cancel_capture,
+            ipc::get_frozen_frame,
+            ipc::overlay_ready,
+            ipc::overlay_painted,
+            ipc::open_screen_recording_settings,
+            ipc::restart_app,
+            ipc::overlay_failed
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Freezr app")
