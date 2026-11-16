@@ -1,0 +1,212 @@
+//! User settings: typed model, defaults, partial updates and persistence.
+//!
+//! Settings are stored as one JSON value under the key [`SETTINGS_KEY`] in the
+//! `tauri-plugin-store` file [`STORE_FILE`]. Every struct uses `#[serde(default)]`
+//! so files written by older versions (missing fields) still load, and later
+//! steps can add fields without a migration.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub const STORE_FILE: &str = "settings.json";
+pub const SETTINGS_KEY: &str = "settings";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    pub shortcuts: Shortcuts,
+    pub saving: Saving,
+    pub history: History,
+    pub recording: Recording,
+    pub advanced: Advanced,
+}
+
+/// Global hotkeys in Tauri accelerator syntax. Registered in step 02.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Shortcuts {
+    pub capture_region: String,
+    pub open_history: String,
+}
+
+impl Default for Shortcuts {
+    fn default() -> Self {
+        Self {
+            capture_region: "CmdOrCtrl+Shift+X".into(),
+            open_history: "Alt+Shift+H".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ImageFormat {
+    #[default]
+    Png,
+    Jpg,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Saving {
+    /// `None` means the platform default (`~/Pictures/Freezr`).
+    pub directory: Option<String>,
+    pub format: ImageFormat,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum HistoryRetention {
+    Days7,
+    #[default]
+    Days30,
+    Last100,
+    Forever,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct History {
+    pub enabled: bool,
+    pub retention: HistoryRetention,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            retention: HistoryRetention::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Recording {
+    pub fps: u32,
+}
+
+impl Default for Recording {
+    fn default() -> Self {
+        Self { fps: 15 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Advanced {
+    /// macOS only: show the app in the Dock. Off by default (menu bar app).
+    pub show_dock_icon: bool,
+    pub debug_latency_overlay: bool,
+}
+
+impl Settings {
+    /// Load settings from a stored JSON value. Missing or unreadable data falls
+    /// back to defaults so a damaged file never stops the app from starting.
+    pub fn from_stored(value: Option<Value>) -> Self {
+        value
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default()
+    }
+
+    /// Apply a partial update (JSON merge patch, RFC 7386) and validate the
+    /// result by deserializing it. On error the current settings are unchanged.
+    pub fn merged(&self, patch: &Value) -> Result<Self, String> {
+        let mut current = serde_json::to_value(self).map_err(|e| e.to_string())?;
+        merge_patch(&mut current, patch);
+        serde_json::from_value(current).map_err(|e| format!("Invalid settings: {e}"))
+    }
+}
+
+fn merge_patch(target: &mut Value, patch: &Value) {
+    match patch {
+        Value::Object(patch_map) => {
+            if !target.is_object() {
+                *target = Value::Object(Default::default());
+            }
+            let target_map = target.as_object_mut().expect("is object");
+            for (key, patch_value) in patch_map {
+                if patch_value.is_null() {
+                    target_map.remove(key);
+                } else {
+                    merge_patch(
+                        target_map.entry(key.clone()).or_insert(Value::Null),
+                        patch_value,
+                    );
+                }
+            }
+        }
+        other => *target = other.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn round_trip_through_json() {
+        let mut s = Settings::default();
+        s.saving.directory = Some("/tmp/caps".into());
+        s.saving.format = ImageFormat::Jpg;
+        s.history.retention = HistoryRetention::Last100;
+        s.advanced.show_dock_icon = true;
+
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(Settings::from_stored(Some(json)), s);
+    }
+
+    #[test]
+    fn uses_camel_case_keys() {
+        let json = serde_json::to_value(Settings::default()).unwrap();
+        assert_eq!(json["shortcuts"]["captureRegion"], "CmdOrCtrl+Shift+X");
+        assert_eq!(json["history"]["retention"], "days30");
+        assert_eq!(json["advanced"]["showDockIcon"], false);
+    }
+
+    #[test]
+    fn missing_fields_use_defaults() {
+        let s = Settings::from_stored(Some(json!({ "recording": { "fps": 10 } })));
+        assert_eq!(s.recording.fps, 10);
+        assert_eq!(s.shortcuts, Shortcuts::default());
+        assert!(s.history.enabled);
+    }
+
+    #[test]
+    fn damaged_or_missing_store_falls_back_to_defaults() {
+        assert_eq!(Settings::from_stored(None), Settings::default());
+        assert_eq!(
+            Settings::from_stored(Some(json!("not an object"))),
+            Settings::default()
+        );
+    }
+
+    #[test]
+    fn partial_update_changes_only_given_fields() {
+        let s = Settings::default()
+            .merged(&json!({ "history": { "enabled": false } }))
+            .unwrap();
+        assert!(!s.history.enabled);
+        assert_eq!(s.history.retention, HistoryRetention::Days30);
+        assert_eq!(s.shortcuts, Shortcuts::default());
+    }
+
+    #[test]
+    fn partial_update_null_resets_optional_field() {
+        let s = Settings::default()
+            .merged(&json!({ "saving": { "directory": "/x" } }))
+            .unwrap()
+            .merged(&json!({ "saving": { "directory": null } }))
+            .unwrap();
+        assert_eq!(s.saving.directory, None);
+    }
+
+    #[test]
+    fn invalid_update_is_rejected() {
+        let err = Settings::default()
+            .merged(&json!({ "recording": { "fps": "fast" } }))
+            .unwrap_err();
+        assert!(err.starts_with("Invalid settings"));
+    }
+}

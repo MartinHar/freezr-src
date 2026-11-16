@@ -1,0 +1,79 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { getSettings, onNavigate, type MainTab, type Settings } from "../../lib/ipc";
+import { HistoryTab } from "./HistoryTab";
+import { SettingsTab } from "./SettingsTab";
+
+const TABS: { id: MainTab; label: string }[] = [
+  { id: "history", label: "History" },
+  { id: "settings", label: "Settings" },
+];
+
+export function MainWindow() {
+  const [tab, setTab] = useState<MainTab>("history");
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const tabRefs = useRef<Record<MainTab, HTMLButtonElement | null>>({
+    history: null,
+    settings: null,
+  });
+
+  useEffect(() => {
+    getSettings()
+      .then(setSettings)
+      .catch((err) => console.error("Could not load settings", err));
+
+    const unlisten = onNavigate(setTab);
+    return () => {
+      unlisten.then((fn) => fn()).catch(() => {});
+    };
+  }, []);
+
+  // WAI-ARIA tabs: arrow keys, Home and End move between tabs.
+  function onTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const index = TABS.findIndex((t) => t.id === tab);
+    let next: number | null = null;
+    if (event.key === "ArrowRight") next = (index + 1) % TABS.length;
+    if (event.key === "ArrowLeft") next = (index - 1 + TABS.length) % TABS.length;
+    if (event.key === "Home") next = 0;
+    if (event.key === "End") next = TABS.length - 1;
+    if (next === null) return;
+    event.preventDefault();
+    const id = TABS[next].id;
+    setTab(id);
+    tabRefs.current[id]?.focus();
+  }
+
+  return (
+    <div className="main-window">
+      <div className="tablist" role="tablist" aria-label="Freezr" onKeyDown={onTabKeyDown}>
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            ref={(el) => {
+              tabRefs.current[t.id] = el;
+            }}
+            id={`tab-${t.id}`}
+            role="tab"
+            type="button"
+            className="tab"
+            aria-selected={tab === t.id}
+            aria-controls={`panel-${t.id}`}
+            tabIndex={tab === t.id ? 0 : -1}
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <div
+        id={`panel-${tab}`}
+        className="tabpanel"
+        role="tabpanel"
+        aria-labelledby={`tab-${tab}`}
+        tabIndex={0}
+      >
+        {tab === "history" ? <HistoryTab settings={settings} /> : <SettingsTab />}
+      </div>
+    </div>
+  );
+}
