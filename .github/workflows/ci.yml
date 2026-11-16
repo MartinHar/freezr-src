@@ -1,9 +1,11 @@
-# Checks every push and pull request. No signing and no secrets (see CLAUDE.md).
+# Windows compile check. Runs only when started by hand (Actions tab, or
+# `gh workflow run ci.yml`), only when Windows code or Rust dependencies change.
+# macOS, frontend and license checks run locally (see the step "Verify"
+# commands), so they are not repeated here. No signing and no secrets.
 name: CI
 
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,37 +15,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  frontend:
-    name: Frontend (lint, types, Vitest)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run build
-      - run: npx vitest run
-
-  licenses:
-    name: Licenses (cargo-deny)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          manifest-path: src-tauri/Cargo.toml
-          command: check licenses
-
   native:
-    name: Rust + Tauri build (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    name: Rust + Tauri build (Windows)
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

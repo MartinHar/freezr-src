@@ -20,6 +20,7 @@
   --text-muted: #52525b; /* 7.4:1 on --bg */
   --accent: #2563eb;
   --focus: #2563eb;
+  --error: #b91c1c; /* 6.5:1 on --bg */
 }
 
 @media (prefers-color-scheme: dark) {
@@ -31,6 +32,7 @@
     --text-muted: #a1a1aa; /* 6.9:1 on --bg */
     --accent: #60a5fa;
     --focus: #60a5fa;
+    --error: #f87171; /* 6.2:1 on --bg */
   }
 }
 
@@ -146,4 +148,69 @@ kbd {
 
 .settings-group p {
   margin: 0;
+}
+
+/* Shortcuts */
+
+.shortcut-list {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.shortcut-row {
+  display: grid;
+  grid-template-columns: 1fr minmax(140px, auto) auto;
+  align-items: center;
+  column-gap: var(--space-2);
+}
+
+.shortcut-field {
+  min-height: 32px;
+  min-width: 140px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.shortcut-field:hover {
+  border-color: var(--text-muted);
+}
+
+.shortcut-field[data-recording] {
+  border-color: var(--accent);
+  color: var(--text-muted);
+}
+
+.button-secondary {
+  min-height: 32px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.button-secondary:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+.button-secondary:disabled {
+  color: var(--text-muted);
+  cursor: default;
+  opacity: 0.6;
+}
+
+.settings-group .field-error {
+  grid-column: 2 / -1;
+  margin: var(--space-1) 0 0;
+  color: var(--error);
+  font-size: 13px;
 }

@@ -16,10 +16,14 @@ export function MainWindow() {
     settings: null,
   });
 
-  useEffect(() => {
+  function reloadSettings() {
     getSettings()
       .then(setSettings)
       .catch((err) => console.error("Could not load settings", err));
+  }
+
+  useEffect(() => {
+    reloadSettings();
 
     const unlisten = onNavigate(setTab);
     return () => {
@@ -72,7 +76,11 @@ export function MainWindow() {
         aria-labelledby={`tab-${tab}`}
         tabIndex={0}
       >
-        {tab === "history" ? <HistoryTab settings={settings} /> : <SettingsTab />}
+        {tab === "history" ? (
+          <HistoryTab settings={settings} />
+        ) : (
+          <SettingsTab onSettingsChanged={reloadSettings} />
+        )}
       </div>
     </div>
   );

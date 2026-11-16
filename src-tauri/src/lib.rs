@@ -1,3 +1,4 @@
+mod hotkeys;
 mod ipc;
 mod settings;
 mod tray;
@@ -53,6 +54,11 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(hotkeys::Hotkeys::on_shortcut)
+                .build(),
+        )
         .setup(|app| {
             let handle = app.handle();
             let store = handle.store(STORE_FILE)?;
@@ -61,6 +67,11 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             apply_dock_visibility(handle, settings.advanced.show_dock_icon);
 
+            // Manage the state before registering, so a press during start-up
+            // finds it.
+            app.manage(hotkeys::Hotkeys::default());
+            app.state::<hotkeys::Hotkeys>()
+                .register_all(handle, &settings.shortcuts);
             app.manage(AppState {
                 settings: Mutex::new(settings),
             });
@@ -89,18 +100,25 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ipc::get_settings,
-            ipc::set_settings
+            ipc::set_settings,
+            ipc::get_hotkeys,
+            ipc::register_hotkey,
+            ipc::pause_hotkeys
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Freezr app")
-        .run(|app, event| match event {
-            // macOS: clicking the app icon (Finder, Spotlight, Dock) opens the window.
-            #[cfg(target_os = "macos")]
-            RunEvent::Reopen { .. } => show_main_window(app, MainTab::History),
-            // Keep running in the tray when no window is visible.
-            RunEvent::ExitRequested { api, code, .. } if code.is_none() => {
-                api.prevent_exit();
-            }
-            _ => {}
-        });
+        // `app` is only read by the macOS-only Reopen arm.
+        .run(
+            |#[cfg_attr(not(target_os = "macos"), allow(unused_variables))] app, event| match event
+            {
+                // macOS: clicking the app icon (Finder, Spotlight, Dock) opens the window.
+                #[cfg(target_os = "macos")]
+                RunEvent::Reopen { .. } => show_main_window(app, MainTab::History),
+                // Keep running in the tray when no window is visible.
+                RunEvent::ExitRequested { api, code, .. } if code.is_none() => {
+                    api.prevent_exit();
+                }
+                _ => {}
+            },
+        );
 }

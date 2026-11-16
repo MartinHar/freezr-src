@@ -21,11 +21,15 @@ pub struct Settings {
     pub advanced: Advanced,
 }
 
-/// Global hotkeys in Tauri accelerator syntax. Registered in step 02.
+/// Global hotkeys in Tauri accelerator syntax (for example `CmdOrCtrl+Shift+X`).
+/// Registered with the OS by [`crate::hotkeys`]; change them only through
+/// the `register_hotkey` command so the OS registration stays in sync.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Shortcuts {
     pub capture_region: String,
+    pub capture_scrolling: String,
+    pub record: String,
     pub open_history: String,
 }
 
@@ -33,6 +37,8 @@ impl Default for Shortcuts {
     fn default() -> Self {
         Self {
             capture_region: "CmdOrCtrl+Shift+X".into(),
+            capture_scrolling: "Alt+Shift+S".into(),
+            record: "Alt+Shift+R".into(),
             open_history: "Alt+Shift+H".into(),
         }
     }

@@ -8,12 +8,20 @@ let navigate: ((tab: MainTab) => void) | null = null;
 
 vi.mock("../../lib/ipc", () => ({
   getSettings: vi.fn(async (): Promise<Settings> => ({
-    shortcuts: { captureRegion: "Alt+Shift+K", openHistory: "Alt+Shift+H" },
+    shortcuts: {
+      captureRegion: "Alt+Shift+K",
+      captureScrolling: "Alt+Shift+S",
+      record: "Alt+Shift+R",
+      openHistory: "Alt+Shift+H",
+    },
     saving: { directory: null, format: "png" },
     history: { enabled: true, retention: "days30" },
     recording: { fps: 15 },
     advanced: { showDockIcon: false, debugLatencyOverlay: false },
   })),
+  getHotkeys: vi.fn(async () => []),
+  registerHotkey: vi.fn(),
+  pauseHotkeys: vi.fn(async () => {}),
   onNavigate: vi.fn(async (handler: (tab: MainTab) => void) => {
     navigate = handler;
     return () => {};
