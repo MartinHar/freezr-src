@@ -177,3 +177,8 @@ export function onWindowEvent<T>(
 export function onCaptureError(handler: (message: string) => void): Promise<UnlistenFn> {
   return listen<string>("capture-error", (event) => handler(event.payload));
 }
+
+/** A selection drag started on this display; Rust tells the other overlays. */
+export function claimSelection(displayId: number): Promise<void> {
+  return invoke<void>("claim_selection", { displayId });
+}

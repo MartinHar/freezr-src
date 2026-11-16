@@ -170,6 +170,7 @@ fn run_capture(app: &AppHandle, session: SessionId) {
     } else {
         state.frames.replace(frames.clone());
     }
+    let ids: Vec<DisplayId> = displays.iter().map(|d| d.id).collect();
 
     for meta in metas {
         let _ = app.emit_to(
@@ -179,6 +180,9 @@ fn run_capture(app: &AppHandle, session: SessionId) {
         );
     }
     log_since_hotkey(app, session, "frames sent to overlays");
+    if !native {
+        emit_pixels_ready(app, session, &ids);
+    }
 
     if native {
         // Off the hot path: RGBA copies for selection, colour picker and export.
@@ -201,11 +205,36 @@ fn run_capture(app: &AppHandle, session: SessionId) {
         // Store only if this capture is still the one on screen.
         if state.session.lock().expect("session lock").current() == Some(session) {
             state.frames.replace(frames);
+            emit_pixels_ready(app, session, &ids);
         }
         eprintln!(
             "[freezr]   RGBA copies ready in {} ms (background)",
             t.elapsed().as_millis()
         );
+    }
+}
+
+/// The RGBA copy of each frame can now be fetched (loupe, colour picker).
+fn emit_pixels_ready(app: &AppHandle, session: SessionId, ids: &[DisplayId]) {
+    for id in ids {
+        let _ = app.emit_to(overlay_label(*id).as_str(), "frame-pixels-ready", session);
+    }
+}
+
+/// A drag started on `display_id`: every other overlay clears its selection,
+/// so only one display holds a selection.
+pub fn claim_selection(app: &AppHandle, display_id: DisplayId) {
+    let labels: Vec<String> = app
+        .state::<CaptureState>()
+        .overlays
+        .lock()
+        .expect("overlays lock")
+        .keys()
+        .filter(|id| **id != display_id)
+        .map(|id| overlay_label(*id))
+        .collect();
+    for label in labels {
+        let _ = app.emit_to(label.as_str(), "selection-claimed", display_id);
     }
 }
 

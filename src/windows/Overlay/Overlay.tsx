@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { SelectionLayer } from "./SelectionLayer";
 import {
   cancelCapture,
+  claimSelection,
   frameUrl,
   getFrozenFrame,
   onWindowEvent,
@@ -49,25 +51,33 @@ function nextPaint(): Promise<void> {
  */
 export function Overlay({ displayId }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // macOS: hidden copy of the frame for the loupe (the visible image is native).
+  const pixelsRef = useRef<HTMLCanvasElement | null>(null);
   const session = useRef<number | null>(null);
+  const [meta, setMeta] = useState<FrameMeta | null>(null);
+  const [pixelSource, setPixelSource] = useState<CanvasImageSource | null>(null);
   const [latency, setLatency] = useState<number | null>(null);
+  const [clearToken, setClearToken] = useState(0);
 
   useEffect(() => {
-    async function show(meta: FrameMeta) {
+    async function show(next: FrameMeta) {
       const canvas = canvasRef.current;
-      if (!canvas || session.current === meta.session) return;
-      session.current = meta.session;
+      if (!canvas || session.current === next.session) return;
+      session.current = next.session;
       setLatency(null);
+      setPixelSource(null);
       try {
         let timings: OverlayTimings = { fetchMs: 0, drawMs: 0 };
-        if (!meta.drawnNatively) {
-          timings = await drawFrame(canvas, meta);
-          if (session.current !== meta.session) return; // cancelled meanwhile
-          await overlayReady(displayId, meta.session);
+        if (!next.drawnNatively) {
+          timings = await drawFrame(canvas, next);
+          if (session.current !== next.session) return; // cancelled meanwhile
+          setPixelSource(canvas);
+          await overlayReady(displayId, next.session);
         }
+        setMeta(next);
         await nextPaint();
-        const ms = await overlayPainted(displayId, meta.session, timings);
-        if (meta.showLatency && ms !== null && session.current === meta.session) setLatency(ms);
+        const ms = await overlayPainted(displayId, next.session, timings);
+        if (next.showLatency && ms !== null && session.current === next.session) setLatency(ms);
       } catch (err) {
         console.error("Overlay could not show the frame", err);
         session.current = null;
@@ -75,43 +85,94 @@ export function Overlay({ displayId }: Props) {
       }
     }
 
-    function clear() {
-      session.current = null;
-      setLatency(null);
-      const canvas = canvasRef.current;
-      // Shrinking the canvas frees its memory and blanks it for next time.
-      if (canvas) {
-        canvas.width = 1;
-        canvas.height = 1;
+    /** macOS: fetch the RGBA copy for the loupe once Rust has made it. */
+    async function loadPixels(forSession: number, current: FrameMeta | null) {
+      if (!current || !current.drawnNatively || current.session !== forSession) return;
+      const canvas = pixelsRef.current ?? document.createElement("canvas");
+      pixelsRef.current = canvas;
+      try {
+        await drawFrame(canvas, current);
+        if (session.current === forSession) setPixelSource(canvas);
+      } catch (err) {
+        // The loupe still shows coordinates without pixels.
+        console.error("Could not load frame pixels for the loupe", err);
       }
     }
 
+    function clear() {
+      session.current = null;
+      setMeta(null);
+      setLatency(null);
+      setPixelSource(null);
+      // Shrinking the canvases frees their memory and blanks them for next time.
+      for (const canvas of [canvasRef.current, pixelsRef.current]) {
+        if (canvas) {
+          canvas.width = 1;
+          canvas.height = 1;
+        }
+      }
+    }
+
+    let latestMeta: FrameMeta | null = null;
     const unlisteners = [
-      onWindowEvent<FrameMeta>("capture-ready", (meta) => void show(meta)),
-      onWindowEvent<null>("capture-cancelled", clear),
+      onWindowEvent<FrameMeta>("capture-ready", (m) => {
+        latestMeta = m;
+        void show(m);
+      }),
+      onWindowEvent<number>("frame-pixels-ready", (s) => void loadPixels(s, latestMeta)),
+      onWindowEvent<null>("capture-cancelled", () => {
+        latestMeta = null;
+        clear();
+      }),
+      onWindowEvent<number>("selection-claimed", () => setClearToken((t) => t + 1)),
     ];
     // This window may have loaded after `capture-ready` was sent.
     getFrozenFrame(displayId)
-      .then((meta) => meta && show(meta))
+      .then((m) => {
+        if (!m) return;
+        latestMeta = m;
+        void show(m).then(() => loadPixels(m.session, m));
+      })
       .catch((err) => console.error("Could not get the frozen frame", err));
 
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        cancelCapture().catch((err) => console.error("Could not cancel capture", err));
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
       for (const p of unlisteners) p.then((fn) => fn()).catch(() => {});
     };
   }, [displayId]);
 
+  // Before a frame arrives there is no selection layer; Esc still cancels.
+  useEffect(() => {
+    if (meta) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        cancel();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [meta]);
+
+  function cancel() {
+    cancelCapture().catch((err) => console.error("Could not cancel capture", err));
+  }
+
   return (
     <div className="overlay">
       <canvas ref={canvasRef} className="overlay-frame" aria-label="Frozen screen" />
+      {meta && (
+        <SelectionLayer
+          key={meta.session}
+          frame={{ width: meta.width, height: meta.height }}
+          scale={meta.scaleFactor}
+          pixelSource={pixelSource}
+          onCancel={cancel}
+          onClaim={() => {
+            claimSelection(displayId).catch(() => {});
+          }}
+          clearToken={clearToken}
+        />
+      )}
       {latency !== null && (
         <div className="latency-badge" role="status">
           Capture latency: {Math.round(latency)} ms

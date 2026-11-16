@@ -25,6 +25,11 @@ dist-ssr
 
 # Test output
 coverage
+playwright-report
+test-results
 
 # Martin's local session notes
 /freezr-plan/
+
+# TypeScript build info
+*.tsbuildinfo

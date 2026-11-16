@@ -146,3 +146,9 @@ pub fn restart_app(app: AppHandle) {
 pub fn overlay_failed(app: AppHandle, message: String) {
     crate::overlay::fail_from_overlay(&app, &message);
 }
+
+/// A selection drag started on this display; the other overlays clear theirs.
+#[tauri::command]
+pub fn claim_selection(app: AppHandle, display_id: u32) {
+    crate::overlay::claim_selection(&app, display_id);
+}

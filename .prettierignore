@@ -5,3 +5,5 @@ coverage
 package-lock.json
 docs
 *.md
+playwright-report
+test-results

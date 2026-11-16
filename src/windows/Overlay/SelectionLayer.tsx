@@ -1,0 +1,270 @@
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { placeLabel, placeToolbar } from "../../overlay/placement";
+import {
+  HANDLES,
+  createFromDrag,
+  cursorFor,
+  finalize,
+  hitTest,
+  isDrag,
+  move,
+  resize,
+  selectAll,
+  toCss,
+  toDevice,
+  type Handle,
+  type Point,
+  type Rect,
+  type Size,
+} from "../../overlay/selection";
+import { Loupe } from "./Loupe";
+
+/** Half size of a handle's hit area, in CSS pixels. */
+const HANDLE_HIT = 8;
+const TOOLBAR_SIZE = { width: 360, height: 44 };
+const LABEL_HEIGHT = 22;
+
+type Drag =
+  | { kind: "create"; start: Point; moved: boolean }
+  | { kind: "move"; start: Point; original: Rect }
+  | { kind: "resize"; handle: Handle; original: Rect };
+
+export type Phase = "selecting" | "editing";
+
+interface Props {
+  /** Frame size in device pixels. */
+  frame: Size;
+  /** Device pixels per CSS pixel. */
+  scale: number;
+  /** The frame pixels for the loupe, or null while not loaded. */
+  pixelSource: CanvasImageSource | null;
+  /** Esc with nothing left to back out of. */
+  onCancel: () => void;
+  /** A new selection drag started on this display. */
+  onClaim: () => void;
+  /** Changes when another display claimed the selection: clear ours. */
+  clearToken: number;
+  onPhaseChange?: (phase: Phase, selection: Rect | null) => void;
+}
+
+function labelText(r: Rect): string {
+  return `${r.width} × ${r.height}`;
+}
+
+/**
+ * Region selection on the frozen frame (SPEC F3). The model works in device
+ * pixels; this component converts pointer positions in and rectangles out.
+ */
+export function SelectionLayer({
+  frame,
+  scale,
+  pixelSource,
+  onCancel,
+  onClaim,
+  clearToken,
+  onPhaseChange,
+}: Props) {
+  const [selection, setSelection] = useState<Rect | null>(null);
+  const [phase, setPhase] = useState<Phase>("selecting");
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [cursor, setCursor] = useState<Point | null>(null); // CSS pixels
+  const [hover, setHover] = useState<Handle | "inside" | null>(null);
+  const [viewport, setViewport] = useState<Size>({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
+
+  // Latest values for the window key handler.
+  const state = useRef({ selection, phase, onCancel });
+  useEffect(() => {
+    state.current = { selection, phase, onCancel };
+  });
+
+  useEffect(() => {
+    const onResize = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // Another display took the selection.
+  const firstToken = useRef(clearToken);
+  useEffect(() => {
+    if (clearToken === firstToken.current) return;
+    setSelection(null);
+    setPhase("selecting");
+    setDrag(null);
+  }, [clearToken]);
+
+  useEffect(() => {
+    onPhaseChange?.(phase, selection);
+  }, [phase, selection, onPhaseChange]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const { selection, phase, onCancel } = state.current;
+      const key = event.key;
+      if (key === "Escape") {
+        event.preventDefault();
+        if (phase === "editing") setPhase("selecting");
+        else if (selection) setSelection(null);
+        else onCancel();
+        return;
+      }
+      if (phase !== "selecting") return;
+
+      if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === "a") {
+        event.preventDefault();
+        setSelection(selectAll(frame));
+        return;
+      }
+      if (!selection) return;
+      if (key === "Enter") {
+        event.preventDefault();
+        setPhase("editing");
+        return;
+      }
+      const step = event.shiftKey ? 10 : 1;
+      const delta: Record<string, [number, number]> = {
+        ArrowLeft: [-step, 0],
+        ArrowRight: [step, 0],
+        ArrowUp: [0, -step],
+        ArrowDown: [0, step],
+      };
+      if (key in delta) {
+        event.preventDefault();
+        const [dx, dy] = delta[key];
+        setSelection(move(selection, dx, dy, frame));
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [frame]);
+
+  function devicePoint(event: PointerEvent): Point {
+    return toDevice({ x: event.clientX, y: event.clientY }, scale);
+  }
+
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || phase !== "selecting") return;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    const p = devicePoint(event);
+    setCursor({ x: event.clientX, y: event.clientY });
+    const hit = selection ? hitTest(selection, p, HANDLE_HIT * scale) : null;
+    if (hit === "inside" && selection) {
+      setDrag({ kind: "move", start: p, original: selection });
+    } else if (hit && hit !== "inside" && selection) {
+      setDrag({ kind: "resize", handle: hit, original: selection });
+    } else {
+      setDrag({ kind: "create", start: p, moved: false });
+    }
+  }
+
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const p = devicePoint(event);
+    setCursor({ x: event.clientX, y: event.clientY });
+    if (!drag) {
+      setHover(
+        selection && phase === "selecting" ? hitTest(selection, p, HANDLE_HIT * scale) : null,
+      );
+      return;
+    }
+    if (drag.kind === "create") {
+      if (!drag.moved && !isDrag(drag.start, p)) return;
+      if (!drag.moved) {
+        onClaim();
+        setDrag({ ...drag, moved: true });
+      }
+      setSelection(createFromDrag(drag.start, p, frame));
+    } else if (drag.kind === "move") {
+      setSelection(move(drag.original, p.x - drag.start.x, p.y - drag.start.y, frame));
+    } else {
+      setSelection(resize(drag.original, drag.handle, p, frame));
+    }
+  }
+
+  function onPointerUp() {
+    if (drag && (drag.kind !== "create" || drag.moved) && selection) {
+      setSelection(finalize(selection, frame));
+    }
+    setDrag(null);
+  }
+
+  function onDoubleClick(event: React.MouseEvent) {
+    if (phase !== "selecting" || !selection) return;
+    const p = toDevice({ x: event.clientX, y: event.clientY }, scale);
+    if (hitTest(selection, p, 0) === "inside") setPhase("editing");
+  }
+
+  const css = selection ? toCss(selection, scale) : null;
+  const label = selection ? labelText(selection) : "";
+  const labelSize = { width: label.length * 8 + 16, height: LABEL_HEIGHT };
+  const labelPos = css ? placeLabel(css, labelSize, viewport) : null;
+  const toolbarPos = css && phase === "editing" ? placeToolbar(css, TOOLBAR_SIZE, viewport) : null;
+
+  const activeHit =
+    drag?.kind === "move" ? "inside" : drag?.kind === "resize" ? drag.handle : hover;
+  const cursorStyle =
+    phase === "editing" ? "default" : cursorFor(drag?.kind === "create" ? null : activeHit);
+  const pixel = cursor
+    ? {
+        x: Math.min(Math.floor(cursor.x * scale), frame.width - 1),
+        y: Math.min(Math.floor(cursor.y * scale), frame.height - 1),
+      }
+    : null;
+
+  return (
+    <div
+      className="selection-layer"
+      data-testid="selection-layer"
+      data-phase={phase}
+      style={{ cursor: cursorStyle }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onDoubleClick={onDoubleClick}
+    >
+      {!css && <div className="dim-full" />}
+      {css && (
+        <div
+          className="selection-box"
+          data-testid="selection"
+          data-x={selection?.x}
+          data-y={selection?.y}
+          data-width={selection?.width}
+          data-height={selection?.height}
+          style={{ left: css.x, top: css.y, width: css.width, height: css.height }}
+        >
+          {phase === "selecting" &&
+            HANDLES.map((h) => <span key={h} className={`handle handle-${h}`} />)}
+        </div>
+      )}
+      {labelPos && (
+        <div
+          className="selection-label"
+          data-testid="selection-label"
+          style={{ left: labelPos.x, top: labelPos.y, height: LABEL_HEIGHT }}
+        >
+          {label}
+        </div>
+      )}
+      {drag && cursor && pixel && (
+        <Loupe cursor={cursor} pixel={pixel} source={pixelSource} viewport={viewport} />
+      )}
+      {toolbarPos && (
+        <div
+          className="toolbar"
+          role="toolbar"
+          aria-label="Annotation tools"
+          data-side={toolbarPos.side}
+          style={{ left: toolbarPos.x, top: toolbarPos.y, ...TOOLBAR_SIZE }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <span className="toolbar-placeholder">
+            Annotation tools come in the next step · Esc to adjust
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}

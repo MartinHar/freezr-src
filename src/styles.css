@@ -334,3 +334,121 @@ html[data-window="overlay"] body {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
+
+/* Selection (overlay). Dark, high-contrast chrome readable over any image. */
+
+.selection-layer {
+  position: fixed;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.dim-full {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.selection-box {
+  position: absolute;
+  outline: 1px solid #ffffff;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
+}
+
+.handle {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  background: #ffffff;
+  border: 1px solid #1c1c1e;
+  border-radius: 2px;
+}
+
+.handle-nw {
+  left: 0;
+  top: 0;
+}
+.handle-n {
+  left: 50%;
+  top: 0;
+}
+.handle-ne {
+  left: 100%;
+  top: 0;
+}
+.handle-e {
+  left: 100%;
+  top: 50%;
+}
+.handle-se {
+  left: 100%;
+  top: 100%;
+}
+.handle-s {
+  left: 50%;
+  top: 100%;
+}
+.handle-sw {
+  left: 0;
+  top: 100%;
+}
+.handle-w {
+  left: 0;
+  top: 50%;
+}
+
+.selection-label {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  border-radius: 4px;
+  background: rgba(28, 28, 30, 0.9);
+  color: #ffffff;
+  font: 12px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.loupe {
+  position: absolute;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: var(--radius);
+  background: #1c1c1e;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+.loupe canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.loupe-caption {
+  height: 24px;
+  color: #ffffff;
+  font: 12px/24px var(--font);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.toolbar {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius);
+  background: #1c1c1e;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  cursor: default;
+}
+
+.toolbar-placeholder {
+  color: #d4d4d8; /* 11:1 on the toolbar */
+  font-size: 13px;
+}
