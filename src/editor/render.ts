@@ -20,6 +20,23 @@ export interface RenderOptions {
   includeRulers: boolean;
   /** Objects to skip (for example text being edited in place). */
   hiddenIds?: ReadonlySet<string>;
+  /** Makes the scratch canvas for blur (tests pass a Node canvas). */
+  createCanvas?: (width: number, height: number) => ScratchCanvas;
+}
+
+/** The part of a canvas the renderer needs for scratch work. */
+export interface ScratchCanvas {
+  width: number;
+  height: number;
+  getContext(type: "2d"): CanvasRenderingContext2D | null;
+}
+
+function defaultCanvas(width: number, height: number): ScratchCanvas | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
 }
 
 function drawArrow(ctx: CanvasRenderingContext2D, o: LineObject) {
@@ -68,12 +85,28 @@ function drawBox(ctx: CanvasRenderingContext2D, o: BoxObject, opts: RenderOption
     ctx.beginPath();
     ctx.ellipse(x + width / 2, y + height / 2, width / 2, height / 2, 0, 0, Math.PI * 2);
     ctx.stroke();
-  } else if (o.type === "redact") {
-    ctx.fillStyle = "#000000";
-    ctx.fillRect(x, y, width, height);
   } else {
-    pixelate(ctx, o.rect, opts);
+    // Whole pixels only: a half-covered edge pixel would still mix in the original.
+    const r = snapOut(o.rect);
+    if (o.type === "redact") {
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(r.x, r.y, r.width, r.height);
+    } else {
+      pixelate(ctx, r, opts);
+    }
   }
+}
+
+/** Grow a rectangle to the whole device pixels it touches. */
+export function snapOut(rect: BoxObject["rect"]): BoxObject["rect"] {
+  const x = Math.floor(rect.x);
+  const y = Math.floor(rect.y);
+  return {
+    x,
+    y,
+    width: Math.ceil(rect.x + rect.width) - x,
+    height: Math.ceil(rect.y + rect.height) - y,
+  };
 }
 
 /**
@@ -84,21 +117,19 @@ function pixelate(ctx: CanvasRenderingContext2D, rect: BoxObject["rect"], opts: 
   const block = Math.max(2, Math.round(BLUR_BLOCK * opts.scale));
   const sw = Math.max(1, Math.round(rect.width / block));
   const sh = Math.max(1, Math.round(rect.height / block));
-  if (!opts.source || typeof document === "undefined") {
+  const small = opts.source ? (opts.createCanvas?.(sw, sh) ?? defaultCanvas(sw, sh)) : null;
+  const sctx = small?.getContext("2d");
+  if (!opts.source || !small || !sctx) {
+    // Without the pixels, cover the area completely (never show what is under it).
     ctx.fillStyle = "#808080";
     ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
     return;
   }
-  const small = document.createElement("canvas");
-  small.width = sw;
-  small.height = sh;
-  const sctx = small.getContext("2d");
-  if (!sctx) return;
   sctx.imageSmoothingEnabled = true;
   sctx.drawImage(opts.source, rect.x, rect.y, rect.width, rect.height, 0, 0, sw, sh);
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(small, 0, 0, sw, sh, rect.x, rect.y, rect.width, rect.height);
+  ctx.drawImage(small as CanvasImageSource, 0, 0, sw, sh, rect.x, rect.y, rect.width, rect.height);
   ctx.restore();
 }
 

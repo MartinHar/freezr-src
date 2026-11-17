@@ -16,7 +16,7 @@ async function getSettingsValue(): Promise<Settings> {
       record: "Alt+Shift+R",
       openHistory: "Alt+Shift+H",
     },
-    saving: { directory: null, format: "png" },
+    saving: { directory: null, format: "png", jpgQuality: 90, alsoCopy: false },
     history: { enabled: true, retention: "days30" },
     recording: { fps: 15 },
     annotation: { tools: {}, includeRulersInExport: true },
@@ -29,6 +29,8 @@ vi.mock("../../lib/ipc", () => ({
   getHotkeys: vi.fn(async () => []),
   registerHotkey: vi.fn(),
   pauseHotkeys: vi.fn(async () => {}),
+  defaultSaveFolder: vi.fn(async () => "/Users/me/Pictures/Freezr"),
+  pickFolder: vi.fn(async () => null),
   setSettings: vi.fn(async (patch: Partial<Settings>) => ({
     ...(await getSettingsValue()),
     advanced: { showDockIcon: false, debugLatencyOverlay: true, ...patch.advanced },

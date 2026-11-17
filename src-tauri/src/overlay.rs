@@ -472,6 +472,30 @@ pub fn frozen_frame(app: &AppHandle, display_id: DisplayId) -> Option<FrameMeta>
     })
 }
 
+/// Geometry of every display that has an overlay.
+pub fn known_displays(app: &AppHandle) -> Vec<DisplayInfo> {
+    app.state::<CaptureState>()
+        .overlays
+        .lock()
+        .expect("overlays lock")
+        .values()
+        .cloned()
+        .collect()
+}
+
+/// Lower (or restore) every overlay while a native dialog is open. Restoring
+/// gives keyboard focus back to the overlay of `focus_display`.
+pub fn set_lowered(app: &AppHandle, lowered: bool, focus_display: Option<DisplayId>) {
+    for display in known_displays(app) {
+        if let Some(w) = app.get_webview_window(&overlay_label(display.id)) {
+            platform::set_lowered(&w, lowered);
+            if !lowered && Some(display.id) == focus_display {
+                let _ = w.set_focus();
+            }
+        }
+    }
+}
+
 /// Pre-create overlays at start-up so the first capture is fast. Skipped when
 /// the display list is not available yet (macOS without permission).
 pub fn precreate_overlays(app: &AppHandle) {
@@ -535,7 +559,7 @@ struct PermissionMissing {
 }
 
 #[cfg(target_os = "macos")]
-mod platform {
+pub(crate) mod platform {
     use objc2::msg_send;
     use std::collections::HashMap;
     use std::ffi::CStr;
@@ -593,6 +617,22 @@ mod platform {
             }
         });
         add_frame_layer(window, ptr);
+    }
+
+    /// Drop to the normal window level while a dialog ("Save as…") is open,
+    /// so the dialog appears above the overlay; back to the overlay level after.
+    pub fn set_lowered(window: &WebviewWindow, lowered: bool) {
+        let Ok(ns_window) = window.ns_window() else {
+            return;
+        };
+        let ptr = ns_window as usize;
+        let _ = window.run_on_main_thread(move || {
+            let level: isize = if lowered { 0 } else { OVERLAY_LEVEL };
+            // SAFETY: a live NSWindow owned by Tauri; called on the main thread.
+            unsafe {
+                let _: () = msg_send![ptr as *mut AnyObject, setLevel: level];
+            }
+        });
     }
 
     /// Layer that shows the frozen image, per overlay window label. It lives
@@ -755,7 +795,7 @@ mod platform {
 }
 
 #[cfg(target_os = "windows")]
-mod platform {
+pub(crate) mod platform {
     use tauri::{AppHandle, WebviewWindow};
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
@@ -766,6 +806,11 @@ mod platform {
 
     /// `always_on_top` already places the overlay above the taskbar.
     pub fn raise_level(_window: &WebviewWindow) {}
+
+    /// Not always-on-top while a dialog ("Save as…") is open.
+    pub fn set_lowered(window: &WebviewWindow, lowered: bool) {
+        let _ = window.set_always_on_top(!lowered);
+    }
 
     /// No native image path on Windows: frames are drawn by the webview.
     pub fn show_frozen_image(
@@ -801,12 +846,15 @@ mod platform {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-mod platform {
+pub(crate) mod platform {
     use tauri::{AppHandle, WebviewWindow};
 
     use crate::capture::{DisplayId, DisplayInfo};
 
     pub fn raise_level(_window: &WebviewWindow) {}
+    pub fn set_lowered(window: &WebviewWindow, lowered: bool) {
+        let _ = window.set_always_on_top(!lowered);
+    }
     pub fn show_frozen_image(
         _: &WebviewWindow,
         image: &crate::capture::NativeImage,

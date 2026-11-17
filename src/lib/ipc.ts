@@ -18,6 +18,10 @@ export interface Settings {
     /** `null` means the platform default folder. */
     directory: string | null;
     format: ImageFormat;
+    /** 1–100, JPG only. */
+    jpgQuality: number;
+    /** Also copy to the clipboard after saving. */
+    alsoCopy: boolean;
   };
   history: {
     enabled: boolean;
@@ -197,4 +201,73 @@ export function claimSelection(displayId: number): Promise<void> {
 /** Copy text to the clipboard (colour picker). */
 export function copyText(text: string): Promise<void> {
   return invoke<void>("copy_text", { text });
+}
+
+// ---------------------------------------------------------------------------
+// Output (step 06). The flattened image travels as a raw binary body (RGBA),
+// never as base64 JSON; size and display go in headers.
+
+/** Tightly packed RGBA pixels. */
+export interface RawImage {
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+}
+
+function imageRequest(image: RawImage, displayId: number, extra: Record<string, string> = {}) {
+  const bytes = new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength);
+  const headers = {
+    "x-width": String(image.width),
+    "x-height": String(image.height),
+    "x-display": String(displayId),
+    ...extra,
+  };
+  return { bytes, headers };
+}
+
+/** Copy to the clipboard. On success Rust closes the overlay and shows a toast. */
+export function copyImage(image: RawImage, displayId: number): Promise<void> {
+  const { bytes, headers } = imageRequest(image, displayId);
+  return invoke<void>("copy_image", bytes, { headers });
+}
+
+/**
+ * Save to the configured folder, or ask for a path first (`saveAs`).
+ * Resolves with the saved path, or `null` when the dialog was cancelled.
+ * On success Rust closes the overlay and shows a toast with "Show".
+ */
+export function saveImage(
+  image: RawImage,
+  displayId: number,
+  saveAs = false,
+): Promise<string | null> {
+  const { bytes, headers } = imageRequest(image, displayId, saveAs ? { "x-save-as": "1" } : {});
+  return invoke<string | null>("save_image", bytes, { headers });
+}
+
+/** Folder used when Settings → Saving has none set (`~/Pictures/Freezr`). */
+export function defaultSaveFolder(): Promise<string> {
+  return invoke<string>("default_save_folder");
+}
+
+/** Reveal a saved file in Finder / Explorer (toast "Show"). */
+export function revealFile(path: string): Promise<void> {
+  return invoke<void>("reveal_file", { path });
+}
+
+export interface ToastPayload {
+  message: string;
+  revealPath: string | null;
+}
+
+/** Native folder picker (Settings → Saving). `null` when cancelled. */
+export async function pickFolder(defaultPath?: string): Promise<string | null> {
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const chosen = await open({
+    directory: true,
+    multiple: false,
+    defaultPath,
+    title: "Save screenshots to",
+  });
+  return typeof chosen === "string" ? chosen : null;
 }

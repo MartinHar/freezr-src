@@ -7,9 +7,11 @@ export interface OverlayServices {
   annotation: Settings["annotation"] | null;
   saveToolStyle: (tool: Tool, style: ToolStyle) => void;
   setIncludeRulers: (value: boolean) => void;
-  /** Short, auto-dismissing feedback (SPEC §4a rule 5). */
-  toast: (message: string) => void;
+  /** Short, auto-dismissing feedback (SPEC §4a rule 5). Errors stay longer. */
+  toast: (message: string, kind?: "info" | "error") => void;
   isMac: boolean;
+  /** The display this overlay covers (sent with save / copy). */
+  displayId: number;
 }
 
 export const OverlayContext = createContext<OverlayServices>({
@@ -18,6 +20,7 @@ export const OverlayContext = createContext<OverlayServices>({
   setIncludeRulers: () => {},
   toast: () => {},
   isMac: true,
+  displayId: 0,
 });
 
 export function useOverlay(): OverlayServices {

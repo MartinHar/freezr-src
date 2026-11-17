@@ -13,6 +13,7 @@ import {
   Copy,
   Download,
   EyeOff,
+  FolderDown,
   Grid3x3,
   Hash,
   Highlighter,
@@ -70,6 +71,11 @@ interface Props {
   onUndo: () => void;
   onRedo: () => void;
   onIncludeRulers: (value: boolean) => void;
+  onCopy: () => void;
+  onSave: () => void;
+  onSaveAs: () => void;
+  /** A copy or save is running: the actions are disabled. */
+  busy: boolean;
   left: number;
   top: number;
   side: string;
@@ -252,19 +258,29 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
 
       <div className="tb-group tb-actions">
         <IconButton
-          label="Copy (available in the next update)"
+          label="Save as…"
+          shortcut={`${shift}${mod}S`}
+          disabled={props.busy}
+          onClick={props.onSaveAs}
+        >
+          <FolderDown size={18} />
+        </IconButton>
+        <IconButton
+          label="Copy"
           shortcut={`${mod}C`}
-          disabled
+          disabled={props.busy}
           primary
+          onClick={props.onCopy}
         >
           <Copy size={18} />
           <span>Copy</span>
         </IconButton>
         <IconButton
-          label="Save (available in the next update)"
+          label="Save"
           shortcut={`${mod}S`}
-          disabled
+          disabled={props.busy}
           primary
+          onClick={props.onSave}
         >
           <Download size={18} />
           <span>Save</span>

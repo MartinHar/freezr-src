@@ -253,6 +253,55 @@ kbd {
   margin: 0;
 }
 
+/* Settings → Saving */
+
+.saving-grid {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.saving-label {
+  color: var(--text-muted);
+}
+
+.saving-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+}
+
+.saving-folder {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.saving-control .button-secondary {
+  flex: none;
+}
+
+.saving-quality {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.saving-quality-value {
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.saving-grid .field-error {
+  grid-column: 2;
+}
+
 /* Banner (main window) */
 
 .banner {
@@ -421,6 +470,74 @@ html[data-window="overlay"] body {
   background: #1c1c1e;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
   pointer-events: none;
+}
+
+.toast-error {
+  max-width: min(560px, calc(100vw - 2 * var(--space-4)));
+  border-left: 4px solid #ff453a;
+  text-align: left;
+}
+
+/* Toast window (after save / copy the overlay is gone). Transparent window,
+   dark pill centred in it. */
+
+html[data-window="toast"],
+html[data-window="toast"] body {
+  background: transparent;
+  overflow: hidden;
+}
+
+.toast-window {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+.toast-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: calc(100vw - 2 * var(--space-2));
+  min-height: 40px;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-radius: var(--radius);
+  background: rgba(28, 28, 30, 0.96);
+  color: #ffffff;
+  font: 13px/1.4 var(--font);
+  box-sizing: border-box;
+}
+
+.toast-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding-right: var(--space-2);
+}
+
+.toast-action {
+  flex: none;
+  min-width: 56px;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: calc(var(--radius) - 2px);
+  /* White on this blue is 5.6:1 (WCAG AA). */
+  background: #0062cc;
+  color: #ffffff;
+  font: 600 13px/1 var(--font);
+  cursor: pointer;
+}
+
+.toast-action:hover {
+  background: #0052ad;
+}
+
+.toast-action:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
 }
 
 .loupe canvas {

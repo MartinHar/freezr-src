@@ -82,12 +82,27 @@ pub enum ImageFormat {
     Jpg,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Saving {
     /// `None` means the platform default (`~/Pictures/Freezr`).
     pub directory: Option<String>,
     pub format: ImageFormat,
+    /// JPG quality, 1–100 (PNG ignores it).
+    pub jpg_quality: u8,
+    /// Also put the image on the clipboard after saving.
+    pub also_copy: bool,
+}
+
+impl Default for Saving {
+    fn default() -> Self {
+        Self {
+            directory: None,
+            format: ImageFormat::Png,
+            jpg_quality: 90,
+            also_copy: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -199,6 +214,8 @@ mod tests {
         assert_eq!(json["shortcuts"]["captureRegion"], "CmdOrCtrl+Shift+X");
         assert_eq!(json["history"]["retention"], "days30");
         assert_eq!(json["advanced"]["showDockIcon"], false);
+        assert_eq!(json["saving"]["jpgQuality"], 90);
+        assert_eq!(json["saving"]["alsoCopy"], false);
     }
 
     #[test]

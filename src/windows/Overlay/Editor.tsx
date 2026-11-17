@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
-import { copyText, type ToolStyle } from "../../lib/ipc";
+import { copyImage, copyText, saveImage, type ToolStyle } from "../../lib/ipc";
+import { flatten, type PixelCanvas } from "../../editor/flatten";
 import {
   LINE_HEIGHT,
   boxFromDrag,
@@ -136,6 +137,8 @@ export function Editor({ selection, frame, scale, pixelSource, viewport, doc, se
   const [picked, setPicked] = useState<PickedColor | null>(null);
   const [toolbarSize, setToolbarSize] = useState<Size>({ width: 760, height: 44 });
   const [rulerOverride, setRulerOverride] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
 
   // Saved settings (they may arrive after the editor opened) plus changes made now.
   const styles = { ...services.annotation?.tools, ...localStyles };
@@ -335,6 +338,65 @@ export function Editor({ selection, frame, scale, pixelSource, viewport, doc, se
       .catch((err) => services.toast(String(err)));
   }
 
+  // --- Output (copy / save) ------------------------------------------------------
+
+  // Latest values for window key handlers and async output.
+  const keyState = useRef({ selectedId, textEdit, tool, doc, includeRulers });
+  useEffect(() => {
+    keyState.current = { selectedId, textEdit, tool, doc, includeRulers };
+  });
+
+  /** The objects to export, including text that is still being typed. */
+  function exportObjects(): Annotation[] {
+    const list = keyState.current.doc.objects;
+    const edit = textEditRef.current;
+    if (!edit) return list;
+    const text = edit.text.replace(/\s+$/, "");
+    if (edit.id) {
+      return list.flatMap((o) =>
+        o.id === edit.id && o.type === "text"
+          ? text
+            ? [{ ...o, text, style: edit.style }]
+            : []
+          : [o],
+      );
+    }
+    if (!text) return list;
+    return [...list, { id: "pending-text", type: "text", at: edit.at, text, style: edit.style }];
+  }
+
+  async function output(kind: "copy" | "save" | "saveAs") {
+    if (busyRef.current) return;
+    const source = pixelSource as unknown as PixelCanvas | null;
+    if (!source || typeof (source as { getContext?: unknown }).getContext !== "function") {
+      services.toast("The screen pixels are still loading. Try again in a moment.", "error");
+      return;
+    }
+    const objects = exportObjects();
+    commitText();
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const image = flatten(source, selection, objects, {
+        scale,
+        includeRulers: keyState.current.includeRulers,
+      });
+      if (kind === "copy") await copyImage(image, services.displayId);
+      else await saveImage(image, services.displayId, kind === "saveAs");
+      // On success Rust closes the overlay and shows the toast.
+    } catch (err) {
+      // The overlay stays open so the work is not lost.
+      services.toast(err instanceof Error ? err.message : String(err), "error");
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+  const outputRef = useRef(output);
+  useEffect(() => {
+    outputRef.current = output;
+  });
+
   // --- Pointer ------------------------------------------------------------------
 
   function devicePoint(e: PointerEvent | React.MouseEvent): Point {
@@ -484,15 +546,17 @@ export function Editor({ selection, frame, scale, pixelSource, viewport, doc, se
 
   // --- Keyboard -----------------------------------------------------------------
 
-  const keyState = useRef({ selectedId, textEdit, tool, doc });
-  useEffect(() => {
-    keyState.current = { selectedId, textEdit, tool, doc };
-  });
-
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const { selectedId, textEdit } = keyState.current;
       if (textEdit) {
+        // Save works while typing; ⌘C stays "copy the selected text".
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "s") {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (!e.repeat) void outputRef.current(e.shiftKey ? "saveAs" : "save");
+          return;
+        }
         if (e.key === "Escape") {
           e.preventDefault();
           e.stopImmediatePropagation();
@@ -501,6 +565,14 @@ export function Editor({ selection, frame, scale, pixelSource, viewport, doc, se
         return; // the text field handles every other key
       }
       const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+      if (mod && !e.altKey && (key === "c" || key === "s")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.repeat) return;
+        void outputRef.current(key === "c" ? "copy" : e.shiftKey ? "saveAs" : "save");
+        return;
+      }
       if (e.key === "Escape" && selectedId) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -646,6 +718,10 @@ export function Editor({ selection, frame, scale, pixelSource, viewport, doc, se
           setRulerOverride(v);
           services.setIncludeRulers(v);
         }}
+        onCopy={() => void output("copy")}
+        onSave={() => void output("save")}
+        onSaveAs={() => void output("saveAs")}
+        busy={busy}
         left={tb.x}
         top={tb.y}
         side={tb.side}

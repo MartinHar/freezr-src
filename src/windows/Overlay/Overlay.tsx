@@ -65,15 +65,19 @@ export function Overlay({ displayId }: Props) {
   const [latency, setLatency] = useState<number | null>(null);
   const [clearToken, setClearToken] = useState(0);
   const [annotation, setAnnotation] = useState<Settings["annotation"] | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<{
+    text: string;
+    kind: "info" | "error";
+  } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pendingStyles = useRef<Record<string, ToolStyle>>({});
 
-  const toast = useCallback((message: string) => {
-    setToastMessage(message);
+  const toast = useCallback((message: string, kind: "info" | "error" = "info") => {
+    setToastMessage({ text: message, kind });
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToastMessage(null), 2000);
+    // Errors need time to read (and the overlay stays open, SPEC step 06.6).
+    toastTimer.current = setTimeout(() => setToastMessage(null), kind === "error" ? 6000 : 2000);
   }, []);
 
   const services: OverlayServices = useMemo(
@@ -81,6 +85,7 @@ export function Overlay({ displayId }: Props) {
       annotation,
       toast,
       isMac: detectPlatform() === "mac",
+      displayId,
       saveToolStyle: (tool, style) => {
         // Debounced: a slider drag or scroll would otherwise write the file many times.
         pendingStyles.current[tool] = style;
@@ -99,7 +104,7 @@ export function Overlay({ displayId }: Props) {
         );
       },
     }),
-    [annotation, toast],
+    [annotation, toast, displayId],
   );
 
   useEffect(() => {
@@ -148,6 +153,7 @@ export function Overlay({ displayId }: Props) {
 
     function clear() {
       session.current = null;
+      setToastMessage(null);
       setMeta(null);
       setLatency(null);
       setPixelSource(null);
@@ -227,8 +233,12 @@ export function Overlay({ displayId }: Props) {
           </div>
         )}
         {toastMessage && (
-          <div className="toast" role="status" aria-live="polite">
-            {toastMessage}
+          <div
+            className={toastMessage.kind === "error" ? "toast toast-error" : "toast"}
+            role={toastMessage.kind === "error" ? "alert" : "status"}
+            aria-live={toastMessage.kind === "error" ? "assertive" : "polite"}
+          >
+            {toastMessage.text}
           </div>
         )}
       </div>

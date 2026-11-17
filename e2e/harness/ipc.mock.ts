@@ -1,7 +1,13 @@
 // Stand-in for src/lib/ipc.ts in the browser harness (no Tauri). It serves a
 // generated fixture frame, sends `capture-ready` like Rust does, and records
 // every call in `window.__ipc` so Playwright can assert on them.
-import type { FrameMeta, OverlayTimings, Settings, SettingsPatch } from "../../src/lib/ipc";
+import type {
+  FrameMeta,
+  OverlayTimings,
+  RawImage,
+  Settings,
+  SettingsPatch,
+} from "../../src/lib/ipc";
 
 export type { FrameMeta, OverlayTimings };
 
@@ -10,6 +16,10 @@ type Handler = (payload: unknown) => void;
 interface IpcLog {
   calls: { name: string; args: unknown[] }[];
   emit: (event: string, payload: unknown) => void;
+  /** Last image sent to copyImage / saveImage (for pixel checks). */
+  lastImage: RawImage | null;
+  /** Make the next call of a command fail with this message. */
+  failNext: Record<string, string>;
 }
 
 declare global {
@@ -46,6 +56,8 @@ const FRAME_URL = fixture();
 window.__ipc = {
   calls: [],
   emit: (event, payload) => handlers.get(event)?.(payload),
+  lastImage: null,
+  failNext: {},
 };
 
 function record(name: string, ...args: unknown[]) {
@@ -108,7 +120,7 @@ const settings: Settings = {
     record: "Alt+Shift+R",
     openHistory: "Alt+Shift+H",
   },
-  saving: { directory: null, format: "png" },
+  saving: { directory: null, format: "png", jpgQuality: 90, alsoCopy: false },
   history: { enabled: true, retention: "days30" },
   recording: { fps: 15 },
   annotation: { tools: {}, includeRulersInExport: true },
@@ -127,4 +139,25 @@ export async function setSettings(patch: SettingsPatch): Promise<Settings> {
 
 export async function copyText(text: string) {
   record("copyText", text);
+}
+
+/** Like Rust: record the image, fail if asked, else close the overlay. */
+async function output(name: string, image: RawImage, ...args: unknown[]) {
+  window.__ipc.lastImage = image;
+  record(name, { width: image.width, height: image.height, bytes: image.data.length }, ...args);
+  const failure = window.__ipc.failNext[name];
+  if (failure) {
+    delete window.__ipc.failNext[name];
+    throw failure;
+  }
+  handlers.get("capture-cancelled")?.(null);
+}
+
+export async function copyImage(image: RawImage, displayId: number) {
+  await output("copyImage", image, displayId);
+}
+
+export async function saveImage(image: RawImage, displayId: number, saveAs = false) {
+  await output("saveImage", image, displayId, saveAs);
+  return "/Users/test/Pictures/Freezr/snap_2026-01-01_00-00-00.png";
 }

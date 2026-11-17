@@ -4,6 +4,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { MainWindow } from "./windows/Main/MainWindow";
 import { Overlay } from "./windows/Overlay/Overlay";
 import { PermissionWindow } from "./windows/Permission/PermissionWindow";
+import { ToastWindow } from "./windows/Toast/ToastWindow";
 import "./styles.css";
 
 // One frontend bundle for every window; the window label picks the view.
@@ -14,6 +15,9 @@ if (label.startsWith("overlay-")) {
   view = <Overlay displayId={Number(label.slice("overlay-".length))} />;
 } else if (label === "permission") {
   view = <PermissionWindow />;
+} else if (label === "toast") {
+  document.documentElement.dataset.window = "toast";
+  view = <ToastWindow />;
 } else {
   view = <MainWindow />;
 }

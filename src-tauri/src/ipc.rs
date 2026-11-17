@@ -1,12 +1,16 @@
 //! All `#[tauri::command]` handlers.
 
+use std::path::PathBuf;
+
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_store::StoreExt;
 
 use crate::AppState;
 use crate::hotkeys::{HotkeyAction, HotkeyStatus, Hotkeys};
-use crate::settings::{SETTINGS_KEY, STORE_FILE, Settings};
+use crate::output::{self, RgbaImage};
+use crate::settings::{ImageFormat, SETTINGS_KEY, STORE_FILE, Settings};
+use crate::toast;
 
 /// Write settings to the store file on disk.
 fn persist(app: &AppHandle, settings: &Settings) -> Result<(), String> {
@@ -123,16 +127,75 @@ pub fn overlay_painted(
     crate::overlay::overlay_painted(&app, display_id, session, &timings)
 }
 
-/// macOS: open System Settings → Privacy & Security → Screen Recording.
+/// System Settings → Privacy & Security → Screen Recording.
+const SCREEN_RECORDING_URL: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
+
+/// macOS: open System Settings → Privacy & Security → Screen Recording, in front.
 #[tauri::command]
 pub fn open_screen_recording_settings(app: AppHandle) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
-    app.opener()
-        .open_url(
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-            None::<&str>,
-        )
-        .map_err(|e| format!("Could not open System Settings: {e}"))
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(macos_settings::open_in_front(SCREEN_RECORDING_URL));
+        })
+        .map_err(|e| format!("Could not open System Settings: {e}"))?;
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .map_err(|_| "Could not open System Settings (no answer).".to_string())?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        app.opener()
+            .open_url(SCREEN_RECORDING_URL, None::<&str>)
+            .map_err(|e| format!("Could not open System Settings: {e}"))
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod macos_settings {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
+    use objc2::sel;
+    use objc2_foundation::NSString;
+
+    const SYSTEM_SETTINGS: &str = "com.apple.systempreferences";
+
+    fn class(name: &std::ffi::CStr) -> Result<&'static AnyClass, String> {
+        AnyClass::get(name).ok_or_else(|| format!("{name:?} is missing"))
+    }
+
+    /// Open `url` with NSWorkspace and bring System Settings to the front.
+    /// Since macOS 14 an app may only activate another app if it yields
+    /// activation to it first; without that, System Settings opens behind.
+    /// Must run on the main thread.
+    pub fn open_in_front(url: &str) -> Result<(), String> {
+        let bundle_id = NSString::from_str(SYSTEM_SETTINGS);
+        let url_text = NSString::from_str(url);
+        // SAFETY: AppKit calls on the main thread with live objects.
+        unsafe {
+            let ns_app: *mut AnyObject = msg_send![class(c"NSApplication")?, sharedApplication];
+            let yield_sel: Sel = sel!(yieldActivationToApplicationWithBundleIdentifier:);
+            let can_yield: Bool = msg_send![ns_app, respondsToSelector: yield_sel];
+            if can_yield.as_bool() {
+                let _: () = msg_send![
+                    ns_app,
+                    yieldActivationToApplicationWithBundleIdentifier: &*bundle_id
+                ];
+            }
+            let ns_url: *mut AnyObject = msg_send![class(c"NSURL")?, URLWithString: &*url_text];
+            if ns_url.is_null() {
+                return Err("Could not open System Settings (bad link).".into());
+            }
+            let workspace: *mut AnyObject = msg_send![class(c"NSWorkspace")?, sharedWorkspace];
+            let opened: Bool = msg_send![workspace, openURL: ns_url];
+            if !opened.as_bool() {
+                return Err("macOS could not open System Settings.".into());
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Restart the app (needed on macOS after granting Screen Recording).
@@ -159,4 +222,176 @@ pub fn copy_text(text: String) -> Result<(), String> {
     arboard::Clipboard::new()
         .and_then(|mut c| c.set_text(text))
         .map_err(|e| format!("Could not copy to the clipboard: {e}"))
+}
+
+// ---------------------------------------------------------------------------
+// Output (step 06)
+//
+// The overlay sends the flattened image as a raw binary body (RGBA bytes) with
+// its size and display in headers. No base64, no JSON for the pixels.
+
+/// The flattened image and the display it came from.
+fn read_image(request: &tauri::ipc::Request<'_>) -> Result<(RgbaImage, Option<u32>), String> {
+    let header =
+        |name: &str| -> Option<&str> { request.headers().get(name).and_then(|v| v.to_str().ok()) };
+    let number = |name: &str| -> Result<u32, String> {
+        header(name)
+            .and_then(|v| v.parse().ok())
+            .ok_or_else(|| format!("The image could not be prepared (missing {name})."))
+    };
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("The image could not be prepared (expected raw bytes).".into());
+    };
+    let image = RgbaImage::new(number("x-width")?, number("x-height")?, bytes.clone())
+        .map_err(|e| e.to_string())?;
+    let display = header("x-display").and_then(|v| v.parse().ok());
+    Ok((image, display))
+}
+
+/// Close the overlays and confirm with a toast on the captured display.
+fn finish_with_toast(app: &AppHandle, display: Option<u32>, payload: toast::ToastPayload) {
+    let all = crate::overlay::known_displays(app);
+    let shown_on = display.and_then(|id| all.iter().find(|d| d.id == id));
+    crate::overlay::cancel(app);
+    toast::show(app, shown_on, &all, payload);
+}
+
+fn saving_settings(app: &AppHandle) -> Result<crate::settings::Saving, String> {
+    let state = app.state::<AppState>();
+    let settings = state.settings.lock().map_err(|e| e.to_string())?;
+    Ok(settings.saving.clone())
+}
+
+/// The folder Save writes to when none is configured: `Pictures/Freezr`.
+fn default_folder(app: &AppHandle) -> PathBuf {
+    app.path()
+        .picture_dir()
+        .or_else(|_| app.path().home_dir().map(|h| h.join("Pictures")))
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join(output::FOLDER_NAME)
+}
+
+fn save_folder(app: &AppHandle, saving: &crate::settings::Saving) -> PathBuf {
+    saving
+        .directory
+        .as_ref()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| default_folder(app))
+}
+
+/// Copy the flattened image to the clipboard, close the overlay, show a toast.
+/// On error the overlay stays open and the message is shown there.
+#[tauri::command]
+pub async fn copy_image(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let (image, display) = read_image(&request)?;
+    let saving = saving_settings(&app)?;
+    output::copy_image(&image, saving.format, saving.jpg_quality).map_err(|e| e.to_string())?;
+    finish_with_toast(
+        &app,
+        display,
+        toast::ToastPayload {
+            message: "Copied to clipboard".into(),
+            reveal_path: None,
+        },
+    );
+    Ok(())
+}
+
+/// Save the flattened image. With the header `x-save-as: 1` a native dialog
+/// asks for the path first; cancelling it returns `None` and keeps the overlay.
+/// On success the overlay closes and a toast offers "Show".
+#[tauri::command]
+pub async fn save_image(
+    app: AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<Option<String>, String> {
+    let (image, display) = read_image(&request)?;
+    let saving = saving_settings(&app)?;
+    let folder = save_folder(&app, &saving);
+    let save_as = request
+        .headers()
+        .get("x-save-as")
+        .is_some_and(|v| v.as_bytes() == b"1");
+
+    let path = if save_as {
+        let Some(chosen) = choose_save_path(&app, &folder, &saving, display) else {
+            return Ok(None);
+        };
+        output::save_as(&chosen, &image, saving.format, saving.jpg_quality)
+    } else {
+        let now = chrono::Local::now().naive_local();
+        output::save_in_folder(&folder, now, &image, saving.format, saving.jpg_quality)
+    }
+    .map_err(|e| e.to_string())?;
+
+    let shown_folder = output::display_path(
+        path.parent().unwrap_or(&folder),
+        app.path().home_dir().ok().as_deref(),
+    );
+    let mut message = format!("Saved to {shown_folder}");
+    if saving.also_copy {
+        match output::copy_image(&image, saving.format, saving.jpg_quality) {
+            Ok(()) => message.push_str(" and copied"),
+            // The file is safe, so the overlay still closes; say what failed.
+            Err(_) => message.push_str(" (could not copy to the clipboard)"),
+        }
+    }
+    let path_text = path.to_string_lossy().into_owned();
+    finish_with_toast(
+        &app,
+        display,
+        toast::ToastPayload {
+            message,
+            reveal_path: Some(path_text.clone()),
+        },
+    );
+    Ok(Some(path_text))
+}
+
+/// Native "Save as…" dialog. The overlays step down while it is open.
+fn choose_save_path(
+    app: &AppHandle,
+    folder: &std::path::Path,
+    saving: &crate::settings::Saving,
+    display: Option<u32>,
+) -> Option<PathBuf> {
+    use tauri_plugin_dialog::DialogExt;
+    let now = chrono::Local::now().naive_local();
+    let name = format!("{}.{}", output::file_stem(now), saving.format.extension());
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_file_name(name)
+        .set_title("Save screenshot");
+    if folder.is_dir() {
+        dialog = dialog.set_directory(folder);
+    }
+    dialog = match saving.format {
+        ImageFormat::Png => dialog
+            .add_filter("PNG image", &["png"])
+            .add_filter("JPG image", &["jpg", "jpeg"]),
+        ImageFormat::Jpg => dialog
+            .add_filter("JPG image", &["jpg", "jpeg"])
+            .add_filter("PNG image", &["png"]),
+    };
+    crate::overlay::set_lowered(app, true, None);
+    let chosen = dialog.blocking_save_file();
+    crate::overlay::set_lowered(app, false, display);
+    chosen.and_then(|p| p.into_path().ok())
+}
+
+/// "Show" in the save toast: reveal the file in Finder / Explorer.
+#[tauri::command]
+pub fn reveal_file(app: AppHandle, path: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    toast::hide(&app);
+    app.opener()
+        .reveal_item_in_dir(&path)
+        .map_err(|e| format!("Could not show the file: {e}"))
+}
+
+/// Where Save writes when no folder is set (shown in Settings → Saving).
+#[tauri::command]
+pub fn default_save_folder(app: AppHandle) -> String {
+    default_folder(&app).to_string_lossy().into_owned()
 }

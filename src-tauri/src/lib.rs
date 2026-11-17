@@ -1,8 +1,10 @@
 mod capture;
 mod hotkeys;
 mod ipc;
+mod output;
 mod overlay;
 mod settings;
+mod toast;
 mod tray;
 
 use std::sync::Mutex;
@@ -56,6 +58,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(
             capture::store::SCHEME,
             |ctx, request, responder| {
@@ -99,6 +102,14 @@ pub fn run() {
 
             tray::create(handle)?;
             overlay::precreate_overlays(handle);
+            // Without it, save and copy still work; only the confirmation is missing.
+            if let Err(e) = toast::create(handle) {
+                eprintln!("[freezr] could not create the toast window: {e}");
+            }
+            // Leftovers from a crash or a killed process.
+            if let Ok(cache) = handle.path().app_cache_dir() {
+                std::thread::spawn(move || output::clean_dir(&output::temp_dir(&cache)));
+            }
 
             let launched_before = store
                 .get(LAUNCHED_BEFORE_KEY)
@@ -139,7 +150,11 @@ pub fn run() {
             ipc::restart_app,
             ipc::overlay_failed,
             ipc::claim_selection,
-            ipc::copy_text
+            ipc::copy_text,
+            ipc::copy_image,
+            ipc::save_image,
+            ipc::reveal_file,
+            ipc::default_save_folder
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Freezr app")
