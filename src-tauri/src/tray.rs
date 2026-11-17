@@ -43,6 +43,15 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             _ => {}
         });
 
+    // macOS: one-colour template image, tinted by the system for light/dark menu bars.
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .icon(tauri::include_image!("icons/tray-template.png"))
+            .icon_as_template(true);
+    }
+    // Windows: the full-colour app icon (template images are a macOS concept).
+    #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="36" height="36" viewBox="180 180 664 664">
+  <!-- macOS menu bar template image: black on transparent; macOS tints it for light/dark menu bars. -->
+  <defs>
+    <clipPath id="aperture"><circle cx="512" cy="512" r="300"/></clipPath>
+    <line id="seam" x1="622" y1="512" x2="872" y2="79"/>
+  </defs>
+  <circle cx="512" cy="512" r="300" fill="none" stroke="#000" stroke-width="64"/>
+  <g clip-path="url(#aperture)" stroke="#000" stroke-width="44">
+    <use xlink:href="#seam" href="#seam"/>
+    <use xlink:href="#seam" href="#seam" transform="rotate(60 512 512)"/>
+    <use xlink:href="#seam" href="#seam" transform="rotate(120 512 512)"/>
+    <use xlink:href="#seam" href="#seam" transform="rotate(180 512 512)"/>
+    <use xlink:href="#seam" href="#seam" transform="rotate(240 512 512)"/>
+    <use xlink:href="#seam" href="#seam" transform="rotate(300 512 512)"/>
+  </g>
+</svg>
