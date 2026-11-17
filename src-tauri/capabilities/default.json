@@ -1,8 +1,16 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main, overlay, permission and toast windows",
-  "windows": ["main", "overlay-*", "permission", "toast"],
+  "description": "Capability for the main, overlay, permission, toast and scrolling capture windows",
+  "windows": [
+    "main",
+    "overlay-*",
+    "permission",
+    "toast",
+    "scroll-border",
+    "scroll-panel",
+    "scroll-editor"
+  ],
   "permissions": [
     "core:default",
     "opener:default",

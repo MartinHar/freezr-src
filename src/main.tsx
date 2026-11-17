@@ -4,6 +4,8 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { MainWindow } from "./windows/Main/MainWindow";
 import { Overlay } from "./windows/Overlay/Overlay";
 import { PermissionWindow } from "./windows/Permission/PermissionWindow";
+import { ScrollEditorWindow } from "./windows/Scroll/ScrollEditorWindow";
+import { ScrollBorder, ScrollPanel } from "./windows/Scroll/ScrollPanel";
 import { ToastWindow } from "./windows/Toast/ToastWindow";
 import "./styles.css";
 
@@ -15,6 +17,15 @@ if (label.startsWith("overlay-")) {
   view = <Overlay displayId={Number(label.slice("overlay-".length))} />;
 } else if (label === "permission") {
   view = <PermissionWindow />;
+} else if (label === "scroll-border") {
+  document.documentElement.dataset.window = "scroll-border";
+  view = <ScrollBorder />;
+} else if (label === "scroll-panel") {
+  document.documentElement.dataset.window = "scroll-panel";
+  view = <ScrollPanel />;
+} else if (label === "scroll-editor") {
+  document.documentElement.dataset.window = "scroll-editor";
+  view = <ScrollEditorWindow />;
 } else if (label === "toast") {
   document.documentElement.dataset.window = "toast";
   view = <ToastWindow />;

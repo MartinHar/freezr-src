@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { emptyDoc, type Doc } from "../../editor/history";
+import { onScrollHotkey } from "../../lib/ipc";
+import { useOverlay } from "./context";
 import { placeLabel } from "../../overlay/placement";
 import {
   HANDLES,
@@ -46,6 +48,8 @@ interface Props {
   /** Changes when another display claimed the selection: clear ours. */
   clearToken: number;
   onPhaseChange?: (phase: Phase, selection: Rect | null) => void;
+  /** Started with the scrolling-capture hotkey: confirming starts scroll mode. */
+  scrollIntent?: boolean;
 }
 
 function labelText(r: Rect): string {
@@ -64,7 +68,10 @@ export function SelectionLayer({
   onClaim,
   clearToken,
   onPhaseChange,
+  scrollIntent = false,
 }: Props) {
+  const services = useOverlay();
+  const [intent, setIntent] = useState(scrollIntent);
   const [selection, setSelection] = useState<Rect | null>(null);
   // Annotations of this capture; kept when going back to adjust the selection.
   const [doc, setDocState] = useState<Doc>(emptyDoc);
@@ -79,10 +86,23 @@ export function SelectionLayer({
   });
 
   // Latest values for the window key handler.
-  const state = useRef({ selection, phase, onCancel });
+  const state = useRef({ selection, phase, onCancel, intent, services });
   useEffect(() => {
-    state.current = { selection, phase, onCancel };
+    state.current = { selection, phase, onCancel, intent, services };
   });
+
+  // The scrolling-capture hotkey while the overlay is open: use the current
+  // selection, or confirm the next one into scroll mode.
+  useEffect(() => {
+    const unlisten = onScrollHotkey(() => {
+      const { selection, services } = state.current;
+      if (selection && services.startScroll) services.startScroll(selection);
+      else setIntent(true);
+    });
+    return () => {
+      unlisten.then((fn) => fn()).catch(() => {});
+    };
+  }, []);
 
   useEffect(() => {
     const onResize = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
@@ -106,7 +126,7 @@ export function SelectionLayer({
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      const { selection, phase, onCancel } = state.current;
+      const { selection, phase, onCancel, intent, services } = state.current;
       const key = event.key;
       if (key === "Escape") {
         event.preventDefault();
@@ -127,7 +147,8 @@ export function SelectionLayer({
       if (!selection) return;
       if (key === "Enter") {
         event.preventDefault();
-        setPhase("editing");
+        if (intent && services.startScroll) services.startScroll(selection);
+        else setPhase("editing");
         return;
       }
       const step = event.shiftKey ? 10 : 1;
@@ -199,7 +220,9 @@ export function SelectionLayer({
   function onDoubleClick(event: React.MouseEvent) {
     if (phase !== "selecting" || !selection) return;
     const p = toDevice({ x: event.clientX, y: event.clientY }, scale);
-    if (hitTest(selection, p, 0) === "inside") setPhase("editing");
+    if (hitTest(selection, p, 0) !== "inside") return;
+    if (intent && services.startScroll) services.startScroll(selection);
+    else setPhase("editing");
   }
 
   const css = selection ? toCss(selection, scale) : null;
@@ -231,6 +254,11 @@ export function SelectionLayer({
       onDoubleClick={onDoubleClick}
     >
       {!css && <div className="dim-full" />}
+      {intent && phase === "selecting" && (
+        <div className="scroll-hint" role="status" data-testid="scroll-hint">
+          Scrolling capture: select the area to scroll, then press Enter
+        </div>
+      )}
       {css && (
         <div
           className="selection-box"

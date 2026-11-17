@@ -248,11 +248,21 @@ fn read_image(request: &tauri::ipc::Request<'_>) -> Result<(RgbaImage, Option<u3
     Ok((image, display))
 }
 
-/// Close the overlays and confirm with a toast on the captured display.
-fn finish_with_toast(app: &AppHandle, display: Option<u32>, payload: toast::ToastPayload) {
+/// Close the window the image came from (overlays, or the scrolling capture
+/// editor) and confirm with a toast on the captured display.
+fn finish_with_toast(
+    app: &AppHandle,
+    from: &tauri::WebviewWindow,
+    display: Option<u32>,
+    payload: toast::ToastPayload,
+) {
     let all = crate::overlay::known_displays(app);
     let shown_on = display.and_then(|id| all.iter().find(|d| d.id == id));
-    crate::overlay::cancel(app);
+    if from.label() == crate::scroll::EDITOR_WINDOW {
+        crate::scroll::close_editor(app);
+    } else {
+        crate::overlay::cancel(app);
+    }
     toast::show(app, shown_on, &all, payload);
 }
 
@@ -282,12 +292,17 @@ fn save_folder(app: &AppHandle, saving: &crate::settings::Saving) -> PathBuf {
 /// Copy the flattened image to the clipboard, close the overlay, show a toast.
 /// On error the overlay stays open and the message is shown there.
 #[tauri::command]
-pub async fn copy_image(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+pub async fn copy_image(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
     let (image, display) = read_image(&request)?;
     let saving = saving_settings(&app)?;
     output::copy_image(&image, saving.format, saving.jpg_quality).map_err(|e| e.to_string())?;
     finish_with_toast(
         &app,
+        &window,
         display,
         toast::ToastPayload {
             message: "Copied to clipboard".into(),
@@ -303,6 +318,7 @@ pub async fn copy_image(app: AppHandle, request: tauri::ipc::Request<'_>) -> Res
 #[tauri::command]
 pub async fn save_image(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     request: tauri::ipc::Request<'_>,
 ) -> Result<Option<String>, String> {
     let (image, display) = read_image(&request)?;
@@ -339,6 +355,7 @@ pub async fn save_image(
     let path_text = path.to_string_lossy().into_owned();
     finish_with_toast(
         &app,
+        &window,
         display,
         toast::ToastPayload {
             message,
@@ -394,4 +411,66 @@ pub fn reveal_file(app: AppHandle, path: String) -> Result<(), String> {
 #[tauri::command]
 pub fn default_save_folder(app: AppHandle) -> String {
     default_folder(&app).to_string_lossy().into_owned()
+}
+
+// ---------------------------------------------------------------------------
+// Scrolling capture (step 07)
+
+/// Leave the overlay and enter scroll mode for `region` (device pixels of the
+/// display's frame). The first frame is taken right away.
+#[tauri::command]
+pub fn start_scrolling_capture(
+    app: AppHandle,
+    region: crate::scroll::Region,
+) -> Result<(), String> {
+    crate::scroll::start(&app, region)
+}
+
+/// Capture the next step (same as Space).
+#[tauri::command]
+pub fn capture_scroll_step(app: AppHandle) {
+    crate::scroll::step(&app);
+}
+
+/// Remove the last step (same as Backspace).
+#[tauri::command]
+pub fn undo_scroll_step(app: AppHandle) {
+    crate::scroll::undo(&app);
+}
+
+/// Finish and open the stitched image in the editor (same as Enter). The image
+/// stays in memory and is served at `freezr://localhost/scroll/result`.
+#[tauri::command]
+pub fn finish_scrolling_capture(app: AppHandle) {
+    crate::scroll::finish(&app);
+}
+
+/// Leave scroll mode and drop the steps (same as Esc).
+#[tauri::command]
+pub fn cancel_scrolling_capture(app: AppHandle) {
+    crate::scroll::cancel(&app);
+}
+
+/// Current state for the panel (it may load after the first `scroll-status`).
+#[tauri::command]
+pub fn get_scroll_status(app: AppHandle) -> Option<crate::scroll::ScrollStatus> {
+    crate::scroll::status(&app)
+}
+
+/// Size of the finished image for the editor window.
+#[tauri::command]
+pub fn get_stitched_image(app: AppHandle) -> Option<crate::scroll::StitchedMeta> {
+    crate::scroll::stitched(&app)
+}
+
+/// The editor window has drawn the image: free the Rust copy.
+#[tauri::command]
+pub fn release_stitched_image(app: AppHandle, version: u64) {
+    crate::scroll::release_stitched(&app, version);
+}
+
+/// Close the scrolling capture editor without saving (Esc).
+#[tauri::command]
+pub fn close_scroll_editor(app: AppHandle) {
+    crate::scroll::close_editor(&app);
 }

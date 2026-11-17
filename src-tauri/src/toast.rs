@@ -109,9 +109,14 @@ pub fn hide(app: &AppHandle) {
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 fn place(window: &WebviewWindow, display: &DisplayInfo, all: &[DisplayInfo]) {
-    let rect = toast_rect(display);
+    place_rect(window, display, all, toast_rect(display));
+}
+
+/// Put a helper window on `rect` (global logical points) of `display`.
+/// Mixed-scale safe on macOS (Cocoa frame) and Windows (physical pixels).
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub fn place_rect(window: &WebviewWindow, display: &DisplayInfo, all: &[DisplayInfo], rect: Rect) {
     #[cfg(target_os = "macos")]
     {
         let primary = crate::capture::primary_height(all).unwrap_or(display.logical.height);
@@ -140,7 +145,7 @@ fn place(window: &WebviewWindow, display: &DisplayInfo, all: &[DisplayInfo]) {
 }
 
 #[cfg(target_os = "macos")]
-mod platform {
+pub(crate) mod platform {
     use objc2::msg_send;
     use objc2::runtime::AnyObject;
     use tauri::WebviewWindow;
@@ -152,7 +157,7 @@ mod platform {
     const IGNORES_CYCLE: usize = 1 << 6;
     const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
 
-    /// Keep the toast visible when the app hides itself after a capture
+    /// Keep the window visible when the app hides itself after a capture
     /// (`canHide = NO`), above other windows, on every Space.
     pub fn prepare(window: &WebviewWindow) {
         let Ok(ns_window) = window.ns_window() else {
@@ -193,7 +198,7 @@ mod platform {
 }
 
 #[cfg(not(target_os = "macos"))]
-mod platform {
+pub(crate) mod platform {
     use tauri::WebviewWindow;
 
     pub fn prepare(_window: &WebviewWindow) {}

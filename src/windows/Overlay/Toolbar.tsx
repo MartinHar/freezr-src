@@ -22,6 +22,7 @@ import {
   Pipette,
   Redo2,
   Ruler,
+  ScrollText,
   Square,
   Type,
   Undo2,
@@ -76,6 +77,10 @@ interface Props {
   onSaveAs: () => void;
   /** A copy or save is running: the actions are disabled. */
   busy: boolean;
+  /** Start scrolling capture with this selection (overlay only). */
+  onScrollCapture?: () => void;
+  /** Shortcut label of the scrolling-capture hotkey. */
+  scrollShortcut?: string;
   left: number;
   top: number;
   side: string;
@@ -234,6 +239,19 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
             ) : (
               <span className="tb-hint">Click a pixel to copy its color</span>
             ))}
+        </div>
+      )}
+
+      {props.onScrollCapture && (
+        <div className="tb-group">
+          <IconButton
+            label="Scrolling capture"
+            shortcut={props.scrollShortcut}
+            disabled={props.busy}
+            onClick={props.onScrollCapture}
+          >
+            <ScrollText size={18} />
+          </IconButton>
         </div>
       )}
 

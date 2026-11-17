@@ -1,0 +1,191 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// Scrolling capture (step 07). Viewport 1280 x 800 at device scale 2.
+// `/?view=scroll-editor` opens the editor window with a tall fixture of
+// 800 x 3000 CSS (1600 x 6000 device) pixels, one band colour every 100 device
+// rows (see e2e/harness/ipc.mock.ts). The image sits 24 px from the left and
+// 64 px from the top of the scroll view (room for the docked toolbar).
+
+const TALL = { width: 1600, height: 6000 };
+const LEFT = 24;
+const TOP = 64;
+
+function tallColor(x: number, y: number): number[] {
+  const band = Math.floor(y / 100);
+  return [(band * 37) % 256, (band * 91 + x) % 256 >= 128 ? 200 : 120, 90, 255];
+}
+
+async function ipcCalls(page: Page, name: string) {
+  return page.evaluate(
+    (n) => window.__ipc.calls.filter((c) => c.name === n).map((c) => c.args),
+    name,
+  );
+}
+
+async function exported(page: Page, x: number, y: number): Promise<number[]> {
+  return page.evaluate(
+    ([x, y]) => {
+      const img = window.__ipc.lastImage!;
+      const i = (y * img.width + x) * 4;
+      return Array.from(img.data.slice(i, i + 4));
+    },
+    [x, y],
+  );
+}
+
+async function drag(page: Page, from: [number, number], to: [number, number]) {
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(...to, { steps: 5 });
+  await page.mouse.up();
+}
+
+const scrollView = (page: Page) => page.getByTestId("scroll-view");
+
+async function scrollPos(page: Page): Promise<{ left: number; top: number }> {
+  return scrollView(page).evaluate((el) => ({ left: el.scrollLeft, top: el.scrollTop }));
+}
+
+async function openScrollEditor(page: Page) {
+  await page.goto("/?view=scroll-editor");
+  await expect(page.getByTestId("scroll-editor")).toBeVisible();
+  await expect(page.getByTestId("editor")).toBeVisible();
+}
+
+test("the tall image opens at full width with the toolbar docked on top", async ({ page }) => {
+  await openScrollEditor(page);
+  await expect(page.getByTestId("zoom-value")).toHaveText("100%");
+  const toolbar = page.getByRole("toolbar", { name: "Annotation tools" });
+  const box = (await toolbar.boundingBox())!;
+  expect(box.y).toBeLessThan(TOP);
+  // The Rust copy is freed once the image is drawn.
+  expect(await ipcCalls(page, "releaseStitchedImage")).toEqual([[1]]);
+  // No scrolling-capture button inside the scrolling capture editor.
+  await expect(toolbar.getByRole("button", { name: "Scrolling capture" })).toHaveCount(0);
+});
+
+test("the view scrolls and an annotation lands where it was drawn", async ({ page }) => {
+  await openScrollEditor(page);
+  await page.mouse.move(640, 400);
+  await page.mouse.wheel(0, 2500);
+  await expect.poll(async () => (await scrollPos(page)).top).toBeGreaterThan(1000);
+  // The plain wheel scrolls; it does not change the zoom.
+  await expect(page.getByTestId("zoom-value")).toHaveText("100%");
+  const { left, top } = await scrollPos(page);
+
+  await page.keyboard.press("x"); // redact: a solid black box
+  await drag(page, [224, 300], [324, 400]);
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => ipcCalls(page, "copyImage")).toHaveLength(1);
+  const [info] = (await ipcCalls(page, "copyImage"))[0] as [{ width: number; height: number }];
+  expect(info).toMatchObject(TALL);
+
+  // Centre of the drag in device pixels of the image.
+  const cx = Math.round((274 - LEFT + left) * 2);
+  const cy = Math.round((350 - TOP + top) * 2);
+  expect(await exported(page, cx, cy)).toEqual([0, 0, 0, 255]);
+  // Just outside the box the image is untouched.
+  const below = cy + 110;
+  expect(await exported(page, cx, below)).toEqual(tallColor(cx, below));
+  // Far away (top of the image) too.
+  expect(await exported(page, 10, 10)).toEqual(tallColor(10, 10));
+});
+
+test("zoom keys change the zoom and drawing still maps to the right pixels", async ({ page }) => {
+  await openScrollEditor(page);
+  await page.keyboard.press("ControlOrMeta+Minus");
+  await expect(page.getByTestId("zoom-value")).toHaveText("75%");
+  await page.getByRole("button", { name: "Zoom out" }).click();
+  await expect(page.getByTestId("zoom-value")).toHaveText("67%");
+  await page.keyboard.press("ControlOrMeta+Equal");
+  await expect(page.getByTestId("zoom-value")).toHaveText("75%");
+
+  const editor = (await page.getByTestId("editor").boundingBox())!;
+  await page.keyboard.press("x");
+  await drag(page, [300, 300], [360, 360]);
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => ipcCalls(page, "copyImage")).toHaveLength(1);
+  const cx = Math.round(((330 - editor.x) / 0.75) * 2);
+  const cy = Math.round(((330 - editor.y) / 0.75) * 2);
+  expect(await exported(page, cx, cy)).toEqual([0, 0, 0, 255]);
+
+  await page.keyboard.press("ControlOrMeta+0");
+  await expect(page.getByTestId("zoom-value")).toHaveText("100%");
+});
+
+test("Esc closes the editor; with an object selected it first deselects", async ({ page }) => {
+  await openScrollEditor(page);
+  await page.keyboard.press("r");
+  await drag(page, [200, 200], [300, 300]); // the new rectangle is selected
+  await page.keyboard.press("Escape");
+  expect(await ipcCalls(page, "closeScrollEditor")).toHaveLength(0);
+  await page.keyboard.press("Escape");
+  expect(await ipcCalls(page, "closeScrollEditor")).toHaveLength(1);
+});
+
+// --- Entering scroll mode from the overlay -------------------------------------
+
+async function select(page: Page) {
+  await page.goto("/");
+  await expect(page.getByTestId("selection-layer")).toBeVisible();
+  await drag(page, [100, 100], [700, 500]);
+}
+
+const REGION = { displayId: 1, x: 200, y: 200, width: 1200, height: 800 };
+
+test("the toolbar button starts scrolling capture with the selection", async ({ page }) => {
+  await select(page);
+  await page.keyboard.press("Enter");
+  const button = page
+    .getByRole("toolbar", { name: "Annotation tools" })
+    .getByRole("button", { name: "Scrolling capture" });
+  await expect(button).toHaveAttribute("data-tooltip", /^Scrolling capture · /);
+  await button.click();
+  expect(await ipcCalls(page, "startScrollingCapture")).toEqual([[REGION]]);
+});
+
+test("the scrolling hotkey before selecting: confirm the selection into scroll mode", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByTestId("selection-layer")).toBeVisible();
+  await page.evaluate(() => window.__ipc.emit("scroll-hotkey", null));
+  await expect(page.getByTestId("scroll-hint")).toBeVisible();
+  await drag(page, [100, 100], [700, 500]);
+  await page.keyboard.press("Enter");
+  expect(await ipcCalls(page, "startScrollingCapture")).toEqual([[REGION]]);
+  await expect(page.getByTestId("editor")).toHaveCount(0);
+});
+
+test("the scrolling hotkey with a selection starts scroll mode at once", async ({ page }) => {
+  await select(page);
+  await page.evaluate(() => window.__ipc.emit("scroll-hotkey", null));
+  expect(await ipcCalls(page, "startScrollingCapture")).toEqual([[REGION]]);
+});
+
+test("panel buttons keep their key and label inside the button", async ({ page }) => {
+  // Same size as the panel window (280 x 380).
+  await page.setViewportSize({ width: 280, height: 380 });
+  await page.goto("/?view=scroll-panel");
+  await expect(page.getByRole("alert")).toHaveText(/No overlap found/);
+  const buttons = page.getByTestId("scroll-panel").getByRole("button");
+  await expect(buttons).toHaveCount(4);
+  for (let i = 0; i < 4; i++) {
+    const button = (await buttons.nth(i).boundingBox())!;
+    for (const part of ["kbd", ".sp-key-label"]) {
+      const box = (await buttons.nth(i).locator(part).boundingBox())!;
+      expect(box.x, `button ${i} ${part}`).toBeGreaterThanOrEqual(button.x);
+      expect(box.x + box.width, `button ${i} ${part}`).toBeLessThanOrEqual(
+        button.x + button.width + 0.5,
+      );
+      // One line: the label is not taller than the button.
+      expect(box.height).toBeLessThanOrEqual(button.height);
+    }
+    // The label is not cut off.
+    const cut = await buttons
+      .nth(i)
+      .locator(".sp-key-label")
+      .evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(cut, `button ${i} label cut off`).toBe(false);
+  }
+});

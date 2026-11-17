@@ -118,6 +118,11 @@ export interface FrameMeta {
    * transparent webview, so the overlay must not fetch or draw it.
    */
   drawnNatively: boolean;
+  /**
+   * Started with the scrolling-capture hotkey: confirming the selection
+   * enters scroll mode instead of the editor.
+   */
+  scrolling: boolean;
 }
 
 /**
@@ -270,4 +275,103 @@ export async function pickFolder(defaultPath?: string): Promise<string | null> {
     title: "Save screenshots to",
   });
   return typeof chosen === "string" ? chosen : null;
+}
+
+// ---------------------------------------------------------------------------
+// Scrolling capture (step 07)
+
+/** A region of one display's frame, in device pixels. */
+export interface ScrollRegion {
+  displayId: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ScrollPreview {
+  version: number;
+  width: number;
+  height: number;
+}
+
+/** Sent to the scroll panel with `scroll-status`. */
+export interface ScrollStatus {
+  /** Frames in the result (0 until the first frame is taken). */
+  steps: number;
+  /** Stitched size so far, device pixels. */
+  width: number;
+  height: number;
+  maxHeight: number;
+  /** A capture or stitch is running. */
+  busy: boolean;
+  message: string | null;
+  error: boolean;
+  preview: ScrollPreview | null;
+  /** Space / Backspace / Enter / Esc work globally (else: use the buttons). */
+  keysOk: boolean;
+  scaleFactor: number;
+}
+
+/** The finished image; pixels at `scrollUrl("result", version)`. */
+export interface StitchedMeta {
+  version: number;
+  displayId: number;
+  width: number;
+  height: number;
+  scaleFactor: number;
+}
+
+/** Raw RGBA of the panel preview or of the finished image. */
+export function scrollUrl(
+  kind: "preview" | "result",
+  version: number,
+  userAgent: string = navigator.userAgent,
+): string {
+  const base = /Windows/i.test(userAgent) ? "http://freezr.localhost" : "freezr://localhost";
+  return `${base}/scroll/${kind}?v=${version}`;
+}
+
+/** Leave the overlay and enter scroll mode. Rejects with a human message. */
+export function startScrollingCapture(region: ScrollRegion): Promise<void> {
+  return invoke<void>("start_scrolling_capture", { region });
+}
+
+export function captureScrollStep(): Promise<void> {
+  return invoke<void>("capture_scroll_step");
+}
+
+export function undoScrollStep(): Promise<void> {
+  return invoke<void>("undo_scroll_step");
+}
+
+export function finishScrollingCapture(): Promise<void> {
+  return invoke<void>("finish_scrolling_capture");
+}
+
+export function cancelScrollingCapture(): Promise<void> {
+  return invoke<void>("cancel_scrolling_capture");
+}
+
+export function getScrollStatus(): Promise<ScrollStatus | null> {
+  return invoke<ScrollStatus | null>("get_scroll_status");
+}
+
+export function getStitchedImage(): Promise<StitchedMeta | null> {
+  return invoke<StitchedMeta | null>("get_stitched_image");
+}
+
+/** The editor drew the image: Rust frees its copy. */
+export function releaseStitchedImage(version: number): Promise<void> {
+  return invoke<void>("release_stitched_image", { version });
+}
+
+/** Close the scrolling capture editor without saving. */
+export function closeScrollEditor(): Promise<void> {
+  return invoke<void>("close_scroll_editor");
+}
+
+/** The scrolling-capture hotkey was pressed while the overlay is open. */
+export function onScrollHotkey(handler: () => void): Promise<UnlistenFn> {
+  return listen<null>("scroll-hotkey", () => handler());
 }

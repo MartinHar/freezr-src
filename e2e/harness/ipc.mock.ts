@@ -72,6 +72,7 @@ export const META: FrameMeta = {
   scaleFactor: scale,
   showLatency: false,
   drawnNatively: false,
+  scrolling: false,
 };
 
 export function frameUrl(): string {
@@ -160,4 +161,95 @@ export async function copyImage(image: RawImage, displayId: number) {
 export async function saveImage(image: RawImage, displayId: number, saveAs = false) {
   await output("saveImage", image, displayId, saveAs);
   return "/Users/test/Pictures/Freezr/snap_2026-01-01_00-00-00.png";
+}
+
+export async function startScrollingCapture(region: unknown) {
+  record("startScrollingCapture", region);
+}
+
+export async function onScrollHotkey(handler: () => void) {
+  const h: Handler = () => handler();
+  handlers.set("scroll-hotkey", h);
+  return () => {
+    if (handlers.get("scroll-hotkey") === h) handlers.delete("scroll-hotkey");
+  };
+}
+
+// --- Scrolling capture editor (`/?view=scroll-editor`) ---------------------
+
+/** Tall stitched fixture: 800 x 3000 CSS pixels at the page's device scale. */
+export const TALL = { width: Math.round(800 * scale), height: Math.round(3000 * scale) };
+
+/** Fixture colour of the tall image: a band colour every 100 device rows. */
+export function tallColor(x: number, y: number): [number, number, number] {
+  const band = Math.floor(y / 100);
+  return [(band * 37) % 256, (band * 91 + x) % 256 >= 128 ? 200 : 120, 90];
+}
+
+function tallFixture(): string {
+  const bytes = new Uint8ClampedArray(TALL.width * TALL.height * 4);
+  for (let y = 0; y < TALL.height; y++) {
+    for (let x = 0; x < TALL.width; x++) {
+      const i = (y * TALL.width + x) * 4;
+      const [r, g, b] = tallColor(x, y);
+      bytes[i] = r;
+      bytes[i + 1] = g;
+      bytes[i + 2] = b;
+      bytes[i + 3] = 255;
+    }
+  }
+  return URL.createObjectURL(new Blob([bytes]));
+}
+let tallUrl: string | null = null;
+
+export function scrollUrl(): string {
+  tallUrl ??= tallFixture();
+  return tallUrl;
+}
+
+export async function getStitchedImage() {
+  record("getStitchedImage");
+  return { version: 1, displayId: 1, width: TALL.width, height: TALL.height, scaleFactor: scale };
+}
+
+export async function releaseStitchedImage(version: number) {
+  record("releaseStitchedImage", version);
+}
+
+export async function closeScrollEditor() {
+  record("closeScrollEditor");
+}
+
+// --- Scroll panel (`/?view=scroll-panel`) ------------------------------------
+
+export async function getScrollStatus() {
+  record("getScrollStatus");
+  return {
+    steps: 3,
+    width: 3290,
+    height: 4210,
+    maxHeight: 15197,
+    busy: false,
+    message: "No overlap found. Scroll back a little and press Space again.",
+    error: true,
+    preview: null,
+    keysOk: true,
+    scaleFactor: 2,
+  };
+}
+
+export async function captureScrollStep() {
+  record("captureScrollStep");
+}
+
+export async function undoScrollStep() {
+  record("undoScrollStep");
+}
+
+export async function finishScrollingCapture() {
+  record("finishScrollingCapture");
+}
+
+export async function cancelScrollingCapture() {
+  record("cancelScrollingCapture");
 }

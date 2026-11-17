@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use serde::Serialize;
@@ -16,9 +17,16 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindo
 use crate::AppState;
 use crate::capture::session::{Session, SessionId};
 use crate::capture::store::FrameStore;
-use crate::capture::{CaptureError, DisplayId, DisplayInfo, Permission, ScreenCapturer};
+use crate::capture::{CaptureError, DisplayId, DisplayInfo, Frame, Permission, ScreenCapturer};
 
 pub const OVERLAY_TITLE: &str = "Freezr overlay";
+/// Titles of our windows that captures never contain (macOS filter).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub const HIDDEN_FROM_CAPTURE: [&str; 3] = [
+    OVERLAY_TITLE,
+    crate::scroll::BORDER_TITLE,
+    crate::scroll::PANEL_TITLE,
+];
 pub const PERMISSION_WINDOW: &str = "permission";
 
 pub fn overlay_label(id: DisplayId) -> String {
@@ -36,6 +44,9 @@ pub struct CaptureState {
     /// macOS: when each display's native image went on screen (ms after the
     /// hotkey), by display, for the latency badge.
     shown: Mutex<HashMap<DisplayId, (SessionId, f64)>>,
+    /// The current capture was started with the scrolling-capture hotkey:
+    /// confirming the selection enters scroll mode instead of the editor.
+    scrolling: AtomicBool,
 }
 
 impl CaptureState {
@@ -47,6 +58,7 @@ impl CaptureState {
             overlays: Mutex::new(HashMap::new()),
             ready: Mutex::new(Vec::new()),
             shown: Mutex::new(HashMap::new()),
+            scrolling: AtomicBool::new(false),
         }
     }
 }
@@ -65,16 +77,32 @@ pub struct FrameMeta {
     /// macOS: the frame is already on screen as a native image; the overlay
     /// must not fetch or draw it.
     pub drawn_natively: bool,
+    /// Started with the scrolling-capture hotkey (see [`CaptureState`]).
+    pub scrolling: bool,
 }
 
 /// Start a capture unless one is already running or shown.
 pub fn trigger_capture(app: &AppHandle) {
+    trigger(app, false);
+}
+
+/// Scrolling-capture hotkey: freeze, select, then scroll mode.
+pub fn trigger_scrolling_capture(app: &AppHandle) {
+    trigger(app, true);
+}
+
+fn trigger(app: &AppHandle, scrolling: bool) {
     let started = Instant::now();
+    if crate::scroll::is_active(app) {
+        eprintln!("[freezr] capture ignored: scrolling capture is running");
+        return;
+    }
     let state = app.state::<CaptureState>();
     let Some(session) = state.session.lock().expect("session lock").begin(started) else {
         eprintln!("[freezr] capture ignored: overlay already open");
         return;
     };
+    state.scrolling.store(scrolling, Ordering::SeqCst);
     let app = app.clone();
     std::thread::spawn(move || run_capture(&app, session));
 }
@@ -115,6 +143,7 @@ fn run_capture(app: &AppHandle, session: SessionId) {
         .map(|s| s.advanced.debug_latency_overlay)
         .unwrap_or(false);
     let native = frames.iter().all(|f| f.native.is_some());
+    let scrolling = state.scrolling.load(Ordering::SeqCst);
     let metas: Vec<FrameMeta> = frames
         .iter()
         .map(|f| FrameMeta {
@@ -125,6 +154,7 @@ fn run_capture(app: &AppHandle, session: SessionId) {
             scale_factor: f.display.scale_factor,
             show_latency,
             drawn_natively: native,
+            scrolling,
         })
         .collect();
     let displays: Vec<DisplayInfo> = frames.iter().map(|f| f.display.clone()).collect();
@@ -469,7 +499,31 @@ pub fn frozen_frame(app: &AppHandle, display_id: DisplayId) -> Option<FrameMeta>
         show_latency,
         // macOS shows every frame natively (see `run_capture`).
         drawn_natively: cfg!(target_os = "macos"),
+        scrolling: state.scrolling.load(Ordering::SeqCst),
     })
+}
+
+/// An overlay is open (capturing or frozen).
+pub fn is_open(app: &AppHandle) -> bool {
+    app.state::<CaptureState>()
+        .session
+        .lock()
+        .expect("session lock")
+        .current()
+        .is_some()
+}
+
+/// Capture one display with its RGBA pixels (scrolling capture steps).
+/// Our overlay and scroll-mode windows are not in the image.
+pub fn capture_display(app: &AppHandle, display: &DisplayInfo) -> Result<Frame, CaptureError> {
+    let state = app.state::<CaptureState>();
+    if state.capturer.permission() == Permission::Denied {
+        return Err(CaptureError::PermissionDenied);
+    }
+    let mut frame = state.capturer.capture(display)?;
+    frame.ensure_rgba()?;
+    frame.native = None;
+    Ok(frame)
 }
 
 /// Geometry of every display that has an overlay.

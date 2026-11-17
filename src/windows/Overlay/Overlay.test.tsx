@@ -13,8 +13,14 @@ vi.mock("../../lib/ipc", () => ({
   cancelCapture: vi.fn(async () => {}),
   claimSelection: vi.fn(async () => {}),
   getSettings: vi.fn(async () => ({
+    shortcuts: { captureScrolling: "Alt+Shift+S" },
     annotation: { tools: {}, includeRulersInExport: true },
   })),
+  startScrollingCapture: vi.fn(async () => {}),
+  onScrollHotkey: vi.fn(async (handler: () => void) => {
+    handlers.set("scroll-hotkey", () => handler());
+    return () => handlers.delete("scroll-hotkey");
+  }),
   setSettings: vi.fn(async () => ({})),
   copyText: vi.fn(async () => {}),
   getFrozenFrame: vi.fn(async () => null),
@@ -35,6 +41,7 @@ const META: FrameMeta = {
   scaleFactor: 2,
   showLatency: true,
   drawnNatively: false,
+  scrolling: false,
 };
 
 const putImageData = vi.fn();

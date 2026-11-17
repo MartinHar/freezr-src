@@ -3,7 +3,9 @@ mod hotkeys;
 mod ipc;
 mod output;
 mod overlay;
+mod scroll;
 mod settings;
+mod stitch;
 mod toast;
 mod tray;
 
@@ -66,7 +68,11 @@ pub fn run() {
                 let path = request.uri().path().replace("%2F", "/");
                 // Copying a 4K frame takes a few ms; keep it off the main thread.
                 std::thread::spawn(move || {
-                    let res = app.state::<overlay::CaptureState>().frames.respond(&path);
+                    let res = if path.starts_with("/scroll/") {
+                        app.state::<scroll::ScrollState>().respond(&path)
+                    } else {
+                        app.state::<overlay::CaptureState>().frames.respond(&path)
+                    };
                     let response = tauri::http::Response::builder()
                         .status(res.status)
                         .header(tauri::http::header::CONTENT_TYPE, res.content_type)
@@ -93,6 +99,7 @@ pub fn run() {
             // Manage the state before registering, so a press during start-up
             // finds it.
             app.manage(overlay::CaptureState::new(capture::platform_capturer()));
+            app.manage(scroll::ScrollState::default());
             app.manage(hotkeys::Hotkeys::default());
             app.state::<hotkeys::Hotkeys>()
                 .register_all(handle, &settings.shortcuts);
@@ -134,6 +141,11 @@ pub fn run() {
                     overlay::cancel(window.app_handle());
                 }
             }
+            if let WindowEvent::Destroyed = event
+                && window.label() == scroll::EDITOR_WINDOW
+            {
+                scroll::editor_closed(window.app_handle());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             ipc::get_settings,
@@ -154,7 +166,16 @@ pub fn run() {
             ipc::copy_image,
             ipc::save_image,
             ipc::reveal_file,
-            ipc::default_save_folder
+            ipc::default_save_folder,
+            ipc::start_scrolling_capture,
+            ipc::capture_scroll_step,
+            ipc::undo_scroll_step,
+            ipc::finish_scrolling_capture,
+            ipc::cancel_scrolling_capture,
+            ipc::get_scroll_status,
+            ipc::get_stitched_image,
+            ipc::release_stitched_image,
+            ipc::close_scroll_editor
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Freezr app")

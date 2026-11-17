@@ -9,7 +9,7 @@ use screencapturekit::prelude::*;
 use screencapturekit::screenshot_manager::{CGImageExt, SCScreenshotManager};
 
 use super::{CaptureError, DisplayInfo, Frame, Permission, Rect, ScreenCapturer};
-use crate::overlay::OVERLAY_TITLE;
+use crate::overlay::HIDDEN_FROM_CAPTURE;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -157,7 +157,7 @@ fn shareable_content() -> Result<SCShareableContent, CaptureError> {
     })
 }
 
-/// Our own overlay windows, so a capture never contains them.
+/// Our own overlay and scroll-mode windows, so a capture never contains them.
 fn overlay_windows(content: &SCShareableContent) -> Vec<SCWindow> {
     let pid = std::process::id() as i32;
     content
@@ -166,7 +166,8 @@ fn overlay_windows(content: &SCShareableContent) -> Vec<SCWindow> {
         .filter(|w| {
             w.owning_application()
                 .is_some_and(|app| app.process_id() == pid)
-                && w.title().as_deref() == Some(OVERLAY_TITLE)
+                && w.title()
+                    .is_some_and(|t| HIDDEN_FROM_CAPTURE.contains(&t.as_str()))
         })
         .collect()
 }

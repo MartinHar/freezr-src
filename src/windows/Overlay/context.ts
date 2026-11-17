@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import type { Settings, ToolStyle } from "../../lib/ipc";
-import type { Tool } from "../../editor/types";
+import type { Rect, Tool } from "../../editor/types";
 
 /** Overlay-wide services the editor needs (settings, feedback, platform). */
 export interface OverlayServices {
@@ -12,6 +12,10 @@ export interface OverlayServices {
   isMac: boolean;
   /** The display this overlay covers (sent with save / copy). */
   displayId: number;
+  /** Enter scrolling capture with this selection (overlay only). */
+  startScroll?: (selection: Rect) => void;
+  /** Shortcut label of the scrolling-capture hotkey, for its tooltip. */
+  scrollShortcut?: string;
 }
 
 export const OverlayContext = createContext<OverlayServices>({

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { detectPlatform } from "../../lib/shortcut";
+import { detectPlatform, formatShortcut } from "../../lib/shortcut";
 import { OverlayContext, type OverlayServices } from "./context";
 import { SelectionLayer } from "./SelectionLayer";
 import {
@@ -7,6 +7,7 @@ import {
   claimSelection,
   getSettings,
   setSettings,
+  startScrollingCapture,
   type Settings,
   type ToolStyle,
   frameUrl,
@@ -65,6 +66,7 @@ export function Overlay({ displayId }: Props) {
   const [latency, setLatency] = useState<number | null>(null);
   const [clearToken, setClearToken] = useState(0);
   const [annotation, setAnnotation] = useState<Settings["annotation"] | null>(null);
+  const [scrollCombo, setScrollCombo] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<{
     text: string;
     kind: "info" | "error";
@@ -86,6 +88,16 @@ export function Overlay({ displayId }: Props) {
       toast,
       isMac: detectPlatform() === "mac",
       displayId,
+      scrollShortcut: scrollCombo ? formatShortcut(scrollCombo, detectPlatform()) : undefined,
+      startScroll: (selection) => {
+        startScrollingCapture({
+          displayId,
+          x: Math.round(selection.x),
+          y: Math.round(selection.y),
+          width: Math.round(selection.width),
+          height: Math.round(selection.height),
+        }).catch((err) => toast(String(err), "error"));
+      },
       saveToolStyle: (tool, style) => {
         // Debounced: a slider drag or scroll would otherwise write the file many times.
         pendingStyles.current[tool] = style;
@@ -104,7 +116,7 @@ export function Overlay({ displayId }: Props) {
         );
       },
     }),
-    [annotation, toast, displayId],
+    [annotation, toast, displayId, scrollCombo],
   );
 
   useEffect(() => {
@@ -116,7 +128,10 @@ export function Overlay({ displayId }: Props) {
       setPixelSource(null);
       // Remembered tool styles for this capture (cheap; not on the hot path).
       getSettings()
-        .then((s) => setAnnotation(s.annotation))
+        .then((s) => {
+          setAnnotation(s.annotation);
+          setScrollCombo(s.shortcuts.captureScrolling);
+        })
         .catch((err) => console.error("Could not load settings", err));
       try {
         let timings: OverlayTimings = { fetchMs: 0, drawMs: 0 };
@@ -225,6 +240,7 @@ export function Overlay({ displayId }: Props) {
               claimSelection(displayId).catch(() => {});
             }}
             clearToken={clearToken}
+            scrollIntent={meta.scrolling}
           />
         )}
         {latency !== null && (

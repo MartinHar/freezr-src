@@ -1,12 +1,24 @@
-// Renders the real overlay in a plain browser, with `lib/ipc` swapped for
+// Renders the real overlay (or, with `?view=scroll-editor` / `scroll-panel`,
+// the scrolling capture editor / panel) in a plain browser, with `lib/ipc` swapped for
 // `ipc.mock.ts` by vite.harness.config.ts.
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { Overlay } from "../../src/windows/Overlay/Overlay";
+import { ScrollEditorWindow } from "../../src/windows/Scroll/ScrollEditorWindow";
+import { ScrollPanel } from "../../src/windows/Scroll/ScrollPanel";
 import "../../src/styles.css";
+
+const view = new URLSearchParams(location.search).get("view");
+if (view) document.documentElement.dataset.window = view;
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <Overlay displayId={1} />
+    {view === "scroll-editor" ? (
+      <ScrollEditorWindow />
+    ) : view === "scroll-panel" ? (
+      <ScrollPanel />
+    ) : (
+      <Overlay displayId={1} />
+    )}
   </React.StrictMode>,
 );

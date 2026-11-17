@@ -12,7 +12,9 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState};
+use tauri_plugin_global_shortcut::{
+    Code, GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState,
+};
 
 use crate::settings::Shortcuts;
 
@@ -238,6 +240,24 @@ pub struct HotkeyStatus {
     pub error: Option<String>,
 }
 
+/// Plain keys that work globally only while scrolling capture is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrollKey {
+    Step,
+    Undo,
+    Finish,
+    Cancel,
+}
+
+impl ScrollKey {
+    const ALL: [(ScrollKey, Code); 4] = [
+        (ScrollKey::Step, Code::Space),
+        (ScrollKey::Undo, Code::Backspace),
+        (ScrollKey::Finish, Code::Enter),
+        (ScrollKey::Cancel, Code::Escape),
+    ];
+}
+
 #[derive(Default)]
 struct Inner {
     /// Shortcuts currently registered with the OS, by action.
@@ -246,6 +266,8 @@ struct Inner {
     errors: HashMap<HotkeyAction, String>,
     /// While a shortcut field is recording, every hotkey is unregistered.
     paused: bool,
+    /// Registered scroll-mode keys.
+    scroll_keys: Vec<(ScrollKey, Shortcut)>,
 }
 
 /// Tauri-managed state that keeps OS registrations in sync with settings.
@@ -266,17 +288,32 @@ impl Hotkeys {
             return;
         }
         let hotkeys = app.state::<Hotkeys>();
-        let action = {
+        let (action, scroll_key) = {
             let inner = hotkeys.inner.lock().expect("hotkeys lock");
-            if inner.paused {
+            let scroll_key = inner
+                .scroll_keys
+                .iter()
+                .find(|(_, s)| s.id() == shortcut.id())
+                .map(|(k, _)| *k);
+            if inner.paused && scroll_key.is_none() {
                 return;
             }
-            inner
+            let action = inner
                 .active
                 .iter()
                 .find(|(_, s)| s.id() == shortcut.id())
-                .map(|(a, _)| *a)
+                .map(|(a, _)| *a);
+            (action, scroll_key)
         };
+        if let Some(key) = scroll_key {
+            match key {
+                ScrollKey::Step => crate::scroll::step(app),
+                ScrollKey::Undo => crate::scroll::undo(app),
+                ScrollKey::Finish => crate::scroll::finish(app),
+                ScrollKey::Cancel => crate::scroll::cancel(app),
+            }
+            return;
+        }
         let Some(action) = action else { return };
 
         eprintln!("[freezr] hotkey triggered: {action:?}");
@@ -284,8 +321,42 @@ impl Hotkeys {
         match action {
             HotkeyAction::OpenHistory => crate::show_main_window(app, crate::MainTab::History),
             HotkeyAction::CaptureRegion => crate::overlay::trigger_capture(app),
-            HotkeyAction::CaptureScrolling | HotkeyAction::Record => {}
+            HotkeyAction::CaptureScrolling => {
+                if crate::scroll::is_active(app) {
+                    crate::scroll::step(app);
+                } else if crate::overlay::is_open(app) {
+                    // The overlay with a selection starts scroll mode with it.
+                    let _ = app.emit("scroll-hotkey", ());
+                } else {
+                    crate::overlay::trigger_scrolling_capture(app);
+                }
+            }
+            HotkeyAction::Record => {}
         }
+    }
+
+    /// Register (or remove) Space / Backspace / Enter / Esc as global keys
+    /// for scroll mode. Returns true when all of them are registered.
+    pub fn set_scroll_keys(&self, app: &AppHandle, on: bool) -> bool {
+        let mut inner = self.inner.lock().expect("hotkeys lock");
+        for (_, s) in inner.scroll_keys.drain(..) {
+            let _ = app.global_shortcut().unregister(s);
+        }
+        if !on {
+            return true;
+        }
+        let mut all = true;
+        for (key, code) in ScrollKey::ALL {
+            let shortcut = Shortcut::new(None, code);
+            match app.global_shortcut().register(shortcut) {
+                Ok(()) => inner.scroll_keys.push((key, shortcut)),
+                Err(e) => {
+                    eprintln!("[freezr] could not register scroll key {key:?}: {e}");
+                    all = false;
+                }
+            }
+        }
+        all
     }
 
     /// Register every stored combo (app start). Failures are kept and shown in

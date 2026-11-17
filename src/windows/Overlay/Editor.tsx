@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { copyImage, copyText, saveImage, type ToolStyle } from "../../lib/ipc";
 import { flatten, type PixelCanvas } from "../../editor/flatten";
 import {
@@ -80,6 +81,14 @@ interface Props {
   viewport: Size;
   doc: Doc;
   setDoc: (update: (doc: Doc) => Doc) => void;
+  /**
+   * Document mode (scrolling capture window): the editor sits inside a
+   * scrolled, zoomed view; the toolbar is docked at the top of the window and
+   * the plain mouse wheel scrolls (Alt + wheel changes the size).
+   */
+  docked?: boolean;
+  /** CSS zoom of the document view (document mode). */
+  zoom?: number;
 }
 
 function clampTo(p: Point, r: Rect): Point {
@@ -118,8 +127,19 @@ const HANDLE_CURSORS: Record<string, string> = {
 };
 
 /** Annotation editor on the confirmed selection (SPEC F5–F8). */
-export function Editor({ selection, frame, scale, pixelSource, viewport, doc, setDoc }: Props) {
+export function Editor({
+  selection,
+  frame,
+  scale,
+  pixelSource,
+  viewport,
+  doc,
+  setDoc,
+  docked = false,
+  zoom = 1,
+}: Props) {
   const services = useOverlay();
+  const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -132,7 +152,8 @@ export function Editor({ selection, frame, scale, pixelSource, viewport, doc, se
   const [draft, setDraft] = useState<Annotation | null>(null);
   const [live, setLive] = useState<Annotation | null>(null);
   const [textEdit, setTextEdit] = useState<TextEdit | null>(null);
-  const [cursor, setCursor] = useState<Point | null>(null); // CSS pixels
+  const [cursor, setCursor] = useState<Point | null>(null); // CSS pixels, window
+  const [cursorPixel, setCursorPixel] = useState<Point | null>(null); // device pixels, frame
   const [hoverCursor, setHoverCursor] = useState("crosshair");
   const [picked, setPicked] = useState<PickedColor | null>(null);
   const [toolbarSize, setToolbarSize] = useState<Size>({ width: 760, height: 44 });
@@ -251,6 +272,8 @@ export function Editor({ selection, frame, scale, pixelSource, viewport, doc, se
   // Scroll changes the size (width or font size). One scroll gesture = one undo step.
   const wheel = useRef({ acc: 0, key: "", last: 0, n: 0 });
   function onWheel(e: React.WheelEvent) {
+    // Document view: the wheel scrolls (and Ctrl/⌘ + wheel zooms); Alt + wheel resizes.
+    if (docked && (!e.altKey || e.ctrlKey || e.metaKey)) return;
     const range = sizeRange(tool);
     const prop = sizeProp(tool);
     if (!range || !prop) return;
@@ -399,8 +422,12 @@ export function Editor({ selection, frame, scale, pixelSource, viewport, doc, se
 
   // --- Pointer ------------------------------------------------------------------
 
+  /** Pointer position in device pixels of the frame (offset and zoom aware). */
   function devicePoint(e: PointerEvent | React.MouseEvent): Point {
-    return toDevice({ x: e.clientX, y: e.clientY }, scale);
+    const r = rootRef.current?.getBoundingClientRect();
+    const x = (e.clientX - (r?.left ?? 0)) / zoom;
+    const y = (e.clientY - (r?.top ?? 0)) / zoom;
+    return toDevice({ x, y }, scale);
   }
 
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
@@ -467,6 +494,7 @@ export function Editor({ selection, frame, scale, pixelSource, viewport, doc, se
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
     const raw = devicePoint(e);
     setCursor({ x: e.clientX, y: e.clientY });
+    setCursorPixel(raw);
     const p = clampTo(raw, selection);
 
     if (!drag) {
@@ -632,22 +660,32 @@ export function Editor({ selection, frame, scale, pixelSource, viewport, doc, se
     width: selection.width / scale,
     height: selection.height / scale,
   };
-  const tb = placeToolbar(cssSel, toolbarSize, viewport);
+  const tb = docked
+    ? {
+        x: Math.max(8, Math.round((viewport.width - toolbarSize.width) / 2)),
+        y: 8,
+        side: "below",
+      }
+    : placeToolbar(cssSel, toolbarSize, viewport);
   const cursorStyle =
     drag?.kind === "move" ? "move" : drag?.kind === "resize" ? hoverCursor : hoverCursor;
-  const pixel = cursor
+  const pixel = cursorPixel
     ? {
-        x: Math.min(Math.floor(cursor.x * scale), frame.width - 1),
-        y: Math.min(Math.floor(cursor.y * scale), frame.height - 1),
+        x: Math.max(0, Math.min(Math.floor(cursorPixel.x), frame.width - 1)),
+        y: Math.max(0, Math.min(Math.floor(cursorPixel.y), frame.height - 1)),
       }
     : null;
+  // In document mode the toolbar and loupe live outside the zoomed view.
+  const floating = (node: React.ReactNode) => (docked ? createPortal(node, document.body) : node);
+  const cssSize = docked ? { width: frame.width / scale, height: frame.height / scale } : null;
 
   return (
     <div
-      className="editor"
+      ref={rootRef}
+      className={docked ? "editor editor-doc" : "editor"}
       data-testid="editor"
       data-tool={tool}
-      style={{ cursor: cursorStyle }}
+      style={{ cursor: cursorStyle, ...cssSize }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -663,6 +701,7 @@ export function Editor({ selection, frame, scale, pixelSource, viewport, doc, se
       <canvas
         ref={canvasRef}
         className="editor-canvas"
+        style={cssSize ?? undefined}
         data-testid="annotations"
         data-count={objects.length}
         data-types={objects.map((o) => o.type).join(",")}
@@ -692,40 +731,52 @@ export function Editor({ selection, frame, scale, pixelSource, viewport, doc, se
           onPointerDown={(e) => e.stopPropagation()}
         />
       )}
-      {tool === "picker" && cursor && pixel && (
-        <Loupe cursor={cursor} pixel={pixel} source={pixelSource} viewport={viewport} />
+      {tool === "picker" &&
+        cursor &&
+        pixel &&
+        floating(<Loupe cursor={cursor} pixel={pixel} source={pixelSource} viewport={viewport} />)}
+      {floating(
+        <Toolbar
+          ref={toolbarRef}
+          tool={tool}
+          style={shownStyle}
+          isMac={services.isMac}
+          canUndo={canUndo(doc)}
+          canRedo={canRedo(doc)}
+          includeRulers={includeRulers}
+          picked={picked}
+          onTool={chooseTool}
+          onStyle={changeStyle}
+          onUndo={() => {
+            setSelectedId(null);
+            setDoc(undo);
+          }}
+          onRedo={() => {
+            setSelectedId(null);
+            setDoc(redo);
+          }}
+          onIncludeRulers={(v) => {
+            setRulerOverride(v);
+            services.setIncludeRulers(v);
+          }}
+          onCopy={() => void output("copy")}
+          onSave={() => void output("save")}
+          onSaveAs={() => void output("saveAs")}
+          busy={busy}
+          left={tb.x}
+          top={tb.y}
+          side={tb.side}
+          onScrollCapture={
+            !docked && services.startScroll
+              ? () => {
+                  commitText();
+                  services.startScroll?.(selection);
+                }
+              : undefined
+          }
+          scrollShortcut={services.scrollShortcut}
+        />,
       )}
-      <Toolbar
-        ref={toolbarRef}
-        tool={tool}
-        style={shownStyle}
-        isMac={services.isMac}
-        canUndo={canUndo(doc)}
-        canRedo={canRedo(doc)}
-        includeRulers={includeRulers}
-        picked={picked}
-        onTool={chooseTool}
-        onStyle={changeStyle}
-        onUndo={() => {
-          setSelectedId(null);
-          setDoc(undo);
-        }}
-        onRedo={() => {
-          setSelectedId(null);
-          setDoc(redo);
-        }}
-        onIncludeRulers={(v) => {
-          setRulerOverride(v);
-          services.setIncludeRulers(v);
-        }}
-        onCopy={() => void output("copy")}
-        onSave={() => void output("save")}
-        onSaveAs={() => void output("saveAs")}
-        busy={busy}
-        left={tb.x}
-        top={tb.y}
-        side={tb.side}
-      />
     </div>
   );
 }
