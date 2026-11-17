@@ -204,7 +204,7 @@ pub fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<(), OutputError> {
     part_name.push(".part");
     let part = folder.join(part_name);
     let result = (|| {
-        let mut file = std::fs::File::create(&part)?;
+        let mut file = create_new(&part)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
@@ -214,6 +214,25 @@ pub fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<(), OutputError> {
         let _ = std::fs::remove_file(&part);
         io_error(&e, folder)
     })
+}
+
+/// Create `path` only if nothing is there. `create_new` (O_EXCL) never follows
+/// a symbolic link. A leftover `.part` (crash) or a planted link is unlinked
+/// (the link itself, not its target) and the create is tried once more.
+fn create_new(path: &Path) -> io::Result<std::fs::File> {
+    let open = || {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+    };
+    match open() {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            std::fs::remove_file(path)?;
+            open()
+        }
+        other => other,
+    }
 }
 
 /// Save into `dir` (created if missing) with the timestamp name. Returns the path.
@@ -573,6 +592,24 @@ mod tests {
         assert!(dir.exists());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
         clean_dir(&dir.join("missing")); // no panic
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_at_the_part_path_is_not_followed() {
+        let dir = temp_folder("part-link");
+        let victim = temp_folder("part-link-victim").join("important.txt");
+        std::fs::write(&victim, b"keep me").unwrap();
+        let dest = dir.join("shot.png");
+        std::os::unix::fs::symlink(&victim, dir.join("shot.png.part")).unwrap();
+        write_atomic(&dest, b"image").unwrap();
+        assert_eq!(
+            std::fs::read(&victim).unwrap(),
+            b"keep me",
+            "link target untouched"
+        );
+        assert_eq!(std::fs::read(&dest).unwrap(), b"image");
+        assert!(!dir.join("shot.png.part").exists());
     }
 
     #[cfg(unix)]
