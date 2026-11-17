@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameMeta } from "../../lib/ipc";
@@ -17,6 +17,11 @@ vi.mock("../../lib/ipc", () => ({
     annotation: { tools: {}, includeRulersInExport: true },
   })),
   startScrollingCapture: vi.fn(async () => {}),
+  startRecording: vi.fn(async () => {}),
+  onRecordHotkey: vi.fn(async (handler: () => void) => {
+    handlers.set("record-hotkey", () => handler());
+    return () => handlers.delete("record-hotkey");
+  }),
   onScrollHotkey: vi.fn(async (handler: () => void) => {
     handlers.set("scroll-hotkey", () => handler());
     return () => handlers.delete("scroll-hotkey");
@@ -42,6 +47,7 @@ const META: FrameMeta = {
   showLatency: true,
   drawnNatively: false,
   scrolling: false,
+  recording: false,
 };
 
 const putImageData = vi.fn();
@@ -178,5 +184,66 @@ describe("Overlay", () => {
     await vi.waitFor(() => expect(ipc.overlayPainted).toHaveBeenCalled());
     await emit("capture-ready", META);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  describe("recording", () => {
+    const RECORD_META: FrameMeta = {
+      ...META,
+      width: 400,
+      height: 300,
+      drawnNatively: true,
+      recording: true,
+      showLatency: false,
+    };
+
+    async function selectAllAndConfirm() {
+      render(<Overlay displayId={1} />);
+      await emit("capture-ready", RECORD_META);
+      expect(await screen.findByTestId("scroll-hint")).toHaveTextContent("Record GIF");
+      fireEvent.keyDown(window, { key: "a", metaKey: true, ctrlKey: true });
+      vi.useFakeTimers();
+      fireEvent.keyDown(window, { key: "Enter" });
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("counts down 3-2-1, then records the selection", async () => {
+      await selectAllAndConfirm();
+      expect(screen.getByTestId("countdown")).toHaveTextContent("3");
+      await act(async () => vi.advanceTimersByTime(1000));
+      expect(screen.getByTestId("countdown")).toHaveTextContent("2");
+      expect(ipc.startRecording).not.toHaveBeenCalled();
+      await act(async () => vi.advanceTimersByTime(1000));
+      expect(screen.getByTestId("countdown")).toHaveTextContent("1");
+      await act(async () => vi.advanceTimersByTime(1000));
+      expect(ipc.startRecording).toHaveBeenCalledWith({
+        displayId: 1,
+        x: 0,
+        y: 0,
+        width: 400,
+        height: 300,
+      });
+      expect(screen.queryByTestId("countdown")).not.toBeInTheDocument();
+    });
+
+    it("Esc during the countdown keeps the overlay and the selection", async () => {
+      await selectAllAndConfirm();
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByTestId("countdown")).not.toBeInTheDocument();
+      await act(async () => vi.advanceTimersByTime(4000));
+      expect(ipc.startRecording).not.toHaveBeenCalled();
+      expect(ipc.cancelCapture).not.toHaveBeenCalled();
+      expect(screen.getByTestId("selection")).toHaveAttribute("data-width", "400");
+    });
+
+    it("the record hotkey records the current selection", async () => {
+      render(<Overlay displayId={1} />);
+      await emit("capture-ready", { ...RECORD_META, recording: false });
+      fireEvent.keyDown(window, { key: "a", metaKey: true, ctrlKey: true });
+      await emit("record-hotkey", null);
+      expect(screen.getByTestId("countdown")).toHaveTextContent("3");
+    });
   });
 });

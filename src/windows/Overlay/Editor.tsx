@@ -775,6 +775,15 @@ export function Editor({
               : undefined
           }
           scrollShortcut={services.scrollShortcut}
+          onRecord={
+            !docked && services.startRecord
+              ? () => {
+                  commitText();
+                  services.startRecord?.(selection);
+                }
+              : undefined
+          }
+          recordShortcut={services.recordShortcut}
         />,
       )}
     </div>

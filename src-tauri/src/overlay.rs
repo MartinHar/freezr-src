@@ -22,10 +22,12 @@ use crate::capture::{CaptureError, DisplayId, DisplayInfo, Frame, Permission, Sc
 pub const OVERLAY_TITLE: &str = "Freezr overlay";
 /// Titles of our windows that captures never contain (macOS filter).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub const HIDDEN_FROM_CAPTURE: [&str; 3] = [
+pub const HIDDEN_FROM_CAPTURE: [&str; 5] = [
     OVERLAY_TITLE,
     crate::scroll::BORDER_TITLE,
     crate::scroll::PANEL_TITLE,
+    crate::record::BORDER_TITLE,
+    crate::record::CONTROL_TITLE,
 ];
 pub const PERMISSION_WINDOW: &str = "permission";
 
@@ -47,6 +49,8 @@ pub struct CaptureState {
     /// The current capture was started with the scrolling-capture hotkey:
     /// confirming the selection enters scroll mode instead of the editor.
     scrolling: AtomicBool,
+    /// Started with the record hotkey: confirming the selection records.
+    recording: AtomicBool,
 }
 
 impl CaptureState {
@@ -59,6 +63,7 @@ impl CaptureState {
             ready: Mutex::new(Vec::new()),
             shown: Mutex::new(HashMap::new()),
             scrolling: AtomicBool::new(false),
+            recording: AtomicBool::new(false),
         }
     }
 }
@@ -79,22 +84,41 @@ pub struct FrameMeta {
     pub drawn_natively: bool,
     /// Started with the scrolling-capture hotkey (see [`CaptureState`]).
     pub scrolling: bool,
+    /// Started with the record hotkey.
+    pub recording: bool,
 }
 
 /// Start a capture unless one is already running or shown.
 pub fn trigger_capture(app: &AppHandle) {
-    trigger(app, false);
+    trigger(app, Intent::Edit);
 }
 
 /// Scrolling-capture hotkey: freeze, select, then scroll mode.
 pub fn trigger_scrolling_capture(app: &AppHandle) {
-    trigger(app, true);
+    trigger(app, Intent::Scroll);
 }
 
-fn trigger(app: &AppHandle, scrolling: bool) {
+/// Record hotkey: freeze, select, then record.
+pub fn trigger_recording_capture(app: &AppHandle) {
+    trigger(app, Intent::Record);
+}
+
+/// What confirming the selection does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Intent {
+    Edit,
+    Scroll,
+    Record,
+}
+
+fn trigger(app: &AppHandle, intent: Intent) {
     let started = Instant::now();
     if crate::scroll::is_active(app) {
         eprintln!("[freezr] capture ignored: scrolling capture is running");
+        return;
+    }
+    if crate::record::is_recording(app) {
+        eprintln!("[freezr] capture ignored: recording is running");
         return;
     }
     let state = app.state::<CaptureState>();
@@ -102,7 +126,12 @@ fn trigger(app: &AppHandle, scrolling: bool) {
         eprintln!("[freezr] capture ignored: overlay already open");
         return;
     };
-    state.scrolling.store(scrolling, Ordering::SeqCst);
+    state
+        .scrolling
+        .store(intent == Intent::Scroll, Ordering::SeqCst);
+    state
+        .recording
+        .store(intent == Intent::Record, Ordering::SeqCst);
     let app = app.clone();
     std::thread::spawn(move || run_capture(&app, session));
 }
@@ -144,6 +173,7 @@ fn run_capture(app: &AppHandle, session: SessionId) {
         .unwrap_or(false);
     let native = frames.iter().all(|f| f.native.is_some());
     let scrolling = state.scrolling.load(Ordering::SeqCst);
+    let recording = state.recording.load(Ordering::SeqCst);
     let metas: Vec<FrameMeta> = frames
         .iter()
         .map(|f| FrameMeta {
@@ -155,6 +185,7 @@ fn run_capture(app: &AppHandle, session: SessionId) {
             show_latency,
             drawn_natively: native,
             scrolling,
+            recording,
         })
         .collect();
     let displays: Vec<DisplayInfo> = frames.iter().map(|f| f.display.clone()).collect();
@@ -500,6 +531,7 @@ pub fn frozen_frame(app: &AppHandle, display_id: DisplayId) -> Option<FrameMeta>
         // macOS shows every frame natively (see `run_capture`).
         drawn_natively: cfg!(target_os = "macos"),
         scrolling: state.scrolling.load(Ordering::SeqCst),
+        recording: state.recording.load(Ordering::SeqCst),
     })
 }
 
@@ -524,6 +556,22 @@ pub fn capture_display(app: &AppHandle, display: &DisplayInfo) -> Result<Frame, 
     frame.ensure_rgba()?;
     frame.native = None;
     Ok(frame)
+}
+
+/// Stream `region` of `display` live (GIF recording). Our own windows are
+/// not in the stream; the cursor is.
+pub fn stream_region(
+    app: &AppHandle,
+    display: &DisplayInfo,
+    region: crate::capture::Region,
+    fps: u32,
+    sink: crate::capture::LatestFrame,
+) -> Result<Box<dyn crate::capture::RegionStream>, CaptureError> {
+    let state = app.state::<CaptureState>();
+    if state.capturer.permission() == Permission::Denied {
+        return Err(CaptureError::PermissionDenied);
+    }
+    state.capturer.stream_region(display, region, fps, sink)
 }
 
 /// Geometry of every display that has an overlay.

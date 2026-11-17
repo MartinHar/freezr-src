@@ -15,9 +15,16 @@ vi.mock("../../lib/ipc", () => ({
 function settings(saving: Partial<Settings["saving"]> = {}): Settings {
   return {
     shortcuts: { captureRegion: "", captureScrolling: "", record: "", openHistory: "" },
-    saving: { directory: null, format: "png", jpgQuality: 90, alsoCopy: false, ...saving },
+    saving: {
+      directory: null,
+      format: "png",
+      jpgQuality: 90,
+      alsoCopy: false,
+      standardSize: false,
+      ...saving,
+    },
     history: { enabled: true, retention: "days30" },
-    recording: { fps: 15 },
+    recording: { fps: 12, maxSeconds: 60, maxWidth: 1280 },
     annotation: { tools: {}, includeRulersInExport: true },
     advanced: { showDockIcon: false, debugLatencyOverlay: false },
   };
@@ -69,6 +76,15 @@ describe("SavingSettings", () => {
     render(<SavingSettings settings={settings()} />);
     await userEvent.click(screen.getByRole("checkbox", { name: /also copy/i }));
     expect(ipc.setSettings).toHaveBeenCalledWith({ saving: { alsoCopy: true } });
+  });
+
+  it("toggles standard size for Retina screenshots and explains it", async () => {
+    render(<SavingSettings settings={settings()} />);
+    const box = screen.getByRole("checkbox", { name: /screenshots at standard size/ });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription(/Halves width and height on 2× displays/);
+    await userEvent.click(box);
+    expect(ipc.setSettings).toHaveBeenCalledWith({ saving: { standardSize: true } });
   });
 
   it("shows an error when saving the setting fails", async () => {

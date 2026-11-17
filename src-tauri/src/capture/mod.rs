@@ -17,8 +17,9 @@ mod windows;
 pub mod fake;
 
 use std::fmt;
+use std::sync::{Arc, Mutex};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Stable id of a display while the app runs (CGDirectDisplayID on macOS,
 /// a hash of the device name on Windows).
@@ -148,6 +149,70 @@ pub fn primary_height(displays: &[DisplayInfo]) -> Option<f64> {
         .map(|d| d.logical.height)
 }
 
+/// An area of one display, in device pixels of that display's frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Region {
+    pub display_id: DisplayId,
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Region {
+    /// True when the region lies fully inside a `width` x `height` frame.
+    pub fn fits(&self, width: u32, height: u32) -> bool {
+        self.width > 0
+            && self.height > 0
+            && self.x.checked_add(self.width).is_some_and(|r| r <= width)
+            && self.y.checked_add(self.height).is_some_and(|b| b <= height)
+    }
+}
+
+/// The newest frame of a region stream. The OS callback writes it, the
+/// recorder samples it at its own frame rate. Frames are tightly packed RGBA
+/// of the region size; the `Arc` lets the reader keep a frame without copying.
+#[derive(Clone, Default)]
+pub struct LatestFrame {
+    inner: Arc<Mutex<LatestInner>>,
+}
+
+#[derive(Default)]
+struct LatestInner {
+    frame: Option<Arc<Vec<u8>>>,
+    /// Set when the stream stopped by itself (display gone, permission revoked).
+    error: Option<CaptureError>,
+}
+
+impl LatestFrame {
+    pub fn set(&self, rgba: Vec<u8>) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.frame = Some(Arc::new(rgba));
+        }
+    }
+
+    pub fn get(&self) -> Option<Arc<Vec<u8>>> {
+        self.inner.lock().ok().and_then(|i| i.frame.clone())
+    }
+
+    /// The stream failed; the first error is kept.
+    pub fn fail(&self, error: CaptureError) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.error.get_or_insert(error);
+        }
+    }
+
+    pub fn error(&self) -> Option<CaptureError> {
+        self.inner.lock().ok().and_then(|i| i.error.clone())
+    }
+}
+
+/// A running region stream (step 08). Dropping it without `stop` also stops it.
+pub trait RegionStream: Send {
+    fn stop(self: Box<Self>);
+}
+
 /// Platform image the OS can show without copying (macOS: `CGImage`).
 #[cfg(target_os = "macos")]
 pub use macos::NativeImage;
@@ -254,6 +319,23 @@ pub trait ScreenCapturer: Send + Sync {
     fn displays(&self) -> Result<Vec<DisplayInfo>, CaptureError>;
 
     fn capture(&self, display: &DisplayInfo) -> Result<Frame, CaptureError>;
+
+    /// Stream `region` of `display` live (GIF recording) into `sink`, at most
+    /// `fps` frames per second. The mouse cursor is included; our own overlay,
+    /// scroll and recording windows are not. The OS may skip frames while
+    /// nothing changes, so `sink` always holds the newest frame.
+    fn stream_region(
+        &self,
+        display: &DisplayInfo,
+        region: Region,
+        fps: u32,
+        sink: LatestFrame,
+    ) -> Result<Box<dyn RegionStream>, CaptureError> {
+        let _ = (display, region, fps, sink);
+        Err(CaptureError::Failed(
+            "region streams are not supported on this OS".into(),
+        ))
+    }
 
     /// Capture every display at the same moment (one thread per display).
     /// Displays that vanish mid-capture are skipped; an error is returned only
@@ -436,6 +518,57 @@ mod tests {
 
         let fake = FakeCapturer::with_displays(vec![]);
         assert_eq!(fake.capture_all().unwrap_err(), CaptureError::NoDisplays);
+    }
+
+    #[test]
+    fn region_fits_inside_the_frame() {
+        let r = Region {
+            display_id: 1,
+            x: 10,
+            y: 20,
+            width: 30,
+            height: 40,
+        };
+        assert!(r.fits(40, 60));
+        assert!(!r.fits(39, 60));
+        assert!(!r.fits(40, 59));
+        assert!(!Region { width: 0, ..r }.fits(100, 100));
+        assert!(!Region { x: u32::MAX, ..r }.fits(100, 100));
+    }
+
+    #[test]
+    fn latest_frame_keeps_the_newest_frame_and_the_first_error() {
+        let latest = LatestFrame::default();
+        assert!(latest.get().is_none());
+        latest.set(vec![1; 4]);
+        latest.set(vec![2; 4]);
+        assert_eq!(*latest.get().unwrap(), vec![2; 4]);
+        latest.fail(CaptureError::DisplayGone(3));
+        latest.fail(CaptureError::PermissionDenied);
+        assert_eq!(latest.error(), Some(CaptureError::DisplayGone(3)));
+    }
+
+    #[test]
+    fn fake_stream_delivers_frames_of_the_region_size() {
+        let fake = FakeCapturer::two_displays();
+        let display = fake.displays[0].clone();
+        let region = Region {
+            display_id: display.id,
+            x: 1,
+            y: 1,
+            width: 4,
+            height: 2,
+        };
+        let sink = LatestFrame::default();
+        let stream = fake
+            .stream_region(&display, region, 50, sink.clone())
+            .unwrap();
+        let started = std::time::Instant::now();
+        while sink.get().is_none() && started.elapsed().as_secs() < 2 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        stream.stop();
+        assert_eq!(sink.get().unwrap().len(), 4 * 2 * 4);
     }
 
     #[test]

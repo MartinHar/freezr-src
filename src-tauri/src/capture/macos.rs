@@ -4,11 +4,14 @@ use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use screencapturekit::CGImage;
 use screencapturekit::prelude::*;
 use screencapturekit::screenshot_manager::{CGImageExt, SCScreenshotManager};
+use screencapturekit::{CGImage, SCFrameStatus};
 
-use super::{CaptureError, DisplayInfo, Frame, Permission, Rect, ScreenCapturer};
+use super::{
+    CaptureError, DisplayInfo, Frame, LatestFrame, Permission, Rect, Region, RegionStream,
+    ScreenCapturer,
+};
 use crate::overlay::HIDDEN_FROM_CAPTURE;
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -209,6 +212,126 @@ fn capture_display(display: &SCDisplay, exclude: &[&SCWindow]) -> Result<Frame, 
     })
 }
 
+/// A running `SCStream` of one region (GIF recording).
+struct MacStream(SCStream);
+
+impl RegionStream for MacStream {
+    fn stop(self: Box<Self>) {
+        if let Err(e) = self.0.stop_capture() {
+            eprintln!("[freezr] stopping the region stream: {e}");
+        }
+    }
+}
+
+/// Copy a BGRA pixel buffer (rows may be padded) into packed RGBA.
+pub(crate) fn bgra_rows_to_rgba(
+    data: &[u8],
+    bytes_per_row: usize,
+    width: usize,
+    height: usize,
+) -> Option<Vec<u8>> {
+    if bytes_per_row < width * 4 || data.len() < bytes_per_row * (height.max(1) - 1) + width * 4 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(width * height * 4);
+    for y in 0..height {
+        let row = &data[y * bytes_per_row..y * bytes_per_row + width * 4];
+        for px in row.as_chunks::<4>().0 {
+            out.extend_from_slice(&[px[2], px[1], px[0], 255]);
+        }
+    }
+    Some(out)
+}
+
+fn start_region_stream(
+    content: &SCShareableContent,
+    wanted: &DisplayInfo,
+    region: Region,
+    fps: u32,
+    sink: LatestFrame,
+) -> Result<Box<dyn RegionStream>, CaptureError> {
+    let display = content
+        .displays()
+        .into_iter()
+        .find(|d| d.display_id() == wanted.id)
+        .ok_or(CaptureError::DisplayGone(wanted.id))?;
+    let excluded = overlay_windows(content);
+    let exclude: Vec<&SCWindow> = excluded.iter().collect();
+    let filter = SCContentFilter::create()
+        .with_display(&display)
+        .with_excluding_windows(&exclude)
+        .build()
+        .map_err(|e| CaptureError::Failed(format!("SCContentFilter: {e}")))?;
+    // The source rectangle is in points of the display; the output size in
+    // device pixels, so a Retina region is recorded at full resolution.
+    let s = wanted.scale_factor;
+    let config = SCStreamConfiguration::new()
+        .with_source_rect(CGRect::new(
+            f64::from(region.x) / s,
+            f64::from(region.y) / s,
+            f64::from(region.width) / s,
+            f64::from(region.height) / s,
+        ))
+        .with_width(region.width)
+        .with_height(region.height)
+        .with_pixel_format(PixelFormat::BGRA)
+        .with_shows_cursor(true)
+        .with_fps(fps.max(1))
+        .with_queue_depth(4);
+
+    let error_sink = sink.clone();
+    let mut stream = SCStream::new_with_delegate(
+        &filter,
+        &config,
+        ErrorHandler::new(move |e| {
+            eprintln!("[freezr] region stream stopped: {e}");
+            // SAFETY: plain CoreGraphics call.
+            let error = if unsafe { !CGPreflightScreenCaptureAccess() } {
+                CaptureError::PermissionDenied
+            } else {
+                CaptureError::Failed(format!("SCStream: {e}"))
+            };
+            error_sink.fail(error);
+        }),
+    )
+    .map_err(|e| CaptureError::Failed(format!("SCStream: {e}")))?;
+
+    let (width, height) = (region.width as usize, region.height as usize);
+    stream
+        .add_output_handler(
+            move |sample: CMSampleBuffer, kind: SCStreamOutputType| {
+                // Idle frames repeat the last one; the recorder keeps it.
+                if kind != SCStreamOutputType::Screen
+                    || sample.frame_status() != Some(SCFrameStatus::Complete)
+                {
+                    return;
+                }
+                let Some(buffer) = sample.pixel_buffer() else {
+                    return;
+                };
+                let Ok(guard) = buffer.lock_read_only() else {
+                    return;
+                };
+                if guard.width() != width || guard.height() != height {
+                    return;
+                }
+                // SAFETY: the buffer stays locked while `data` is used.
+                let Some(data) = (unsafe { guard.as_slice() }) else {
+                    return;
+                };
+                if let Some(rgba) = bgra_rows_to_rgba(data, guard.bytes_per_row(), width, height) {
+                    sink.set(rgba);
+                }
+            },
+            SCStreamOutputType::Screen,
+        )
+        .map_err(|e| CaptureError::Failed(format!("SCStream output: {e}")))?;
+    stream
+        .start_capture()
+        .map_err(|e| CaptureError::Failed(format!("SCStream start: {e}")))?;
+    Ok(Box::new(MacStream(stream)))
+}
+
 impl ScreenCapturer for MacCapturer {
     fn permission(&self) -> Permission {
         // SAFETY: plain CoreGraphics call.
@@ -245,6 +368,22 @@ impl ScreenCapturer for MacCapturer {
         capture_display(&display, &exclude)
     }
 
+    fn stream_region(
+        &self,
+        display: &DisplayInfo,
+        region: Region,
+        fps: u32,
+        sink: LatestFrame,
+    ) -> Result<Box<dyn RegionStream>, CaptureError> {
+        if self.permission() == Permission::Denied {
+            return Err(CaptureError::PermissionDenied);
+        }
+        // A fresh list: the recording border and control windows were just
+        // created and must be excluded.
+        let content = self.fresh()?;
+        start_region_stream(&content, display, region, fps, sink)
+    }
+
     /// Parallel captures with the cached display list; falls back to a fresh
     /// list if the cached one is missing or out of date.
     fn capture_all(&self) -> Result<Vec<Frame>, CaptureError> {
@@ -271,5 +410,26 @@ impl ScreenCapturer for MacCapturer {
         };
         self.refresh_in_background();
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bgra_rows_to_rgba;
+
+    #[test]
+    fn bgra_with_padded_rows_becomes_packed_rgba() {
+        // 2x2 pixels, 12 bytes per row (4 bytes of padding).
+        let data = [
+            1, 2, 3, 0, 4, 5, 6, 0, 9, 9, 9, 9, //
+            7, 8, 9, 0, 10, 11, 12, 0, 9, 9, 9, 9,
+        ];
+        let rgba = bgra_rows_to_rgba(&data, 12, 2, 2).unwrap();
+        assert_eq!(
+            rgba,
+            [3, 2, 1, 255, 6, 5, 4, 255, 9, 8, 7, 255, 12, 11, 10, 255]
+        );
+        assert!(bgra_rows_to_rgba(&data, 4, 2, 2).is_none());
+        assert!(bgra_rows_to_rgba(&data[..10], 12, 2, 2).is_none());
     }
 }

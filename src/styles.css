@@ -875,6 +875,10 @@ html[data-window="toast"] body {
 
 html[data-window="scroll-border"],
 html[data-window="scroll-border"] body,
+html[data-window="rec-border"],
+html[data-window="rec-border"] body,
+html[data-window="rec-control"],
+html[data-window="rec-control"] body,
 html[data-window="scroll-panel"],
 html[data-window="scroll-panel"] body {
   background: transparent;
@@ -1106,4 +1110,246 @@ html[data-window="scroll-editor"] body {
   height: 100%;
   color: #ffffff;
   font: 14px/1.4 var(--font);
+}
+
+/* GIF recording (step 08) ---------------------------------------------------- */
+
+.countdown-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  cursor: default;
+}
+
+.countdown-box {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border: 2px solid #ff453a;
+  background: rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.countdown-number {
+  color: #ffffff;
+  font: 600 72px/1 var(--font);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+}
+
+.countdown-hint {
+  padding: 2px var(--space-2);
+  border-radius: 4px;
+  background: rgba(28, 28, 30, 0.9);
+  color: #ffffff;
+  font: 13px/1.4 var(--font);
+  white-space: nowrap;
+}
+
+.rec-border {
+  border-color: #ff453a;
+}
+
+.rec-control {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-radius: 10px;
+  background: #1c1c1e;
+  color: #ffffff;
+  font: 13px/1.4 var(--font);
+  user-select: none;
+  cursor: default;
+}
+
+.rc-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #8e8e93;
+}
+
+.rc-dot-live {
+  background: #ff453a;
+}
+
+.rc-time {
+  flex: 1;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rc-max {
+  color: #aeaeb2; /* 8:1 on the control */
+}
+
+.rc-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: 6px;
+  background: #2c2c2e;
+  color: #ffffff;
+  font: 12px/1 var(--font);
+  cursor: pointer;
+}
+
+.rc-button:hover:not(:disabled) {
+  background: #3a3a3c;
+}
+
+.rc-button:disabled {
+  color: #8e8e93;
+  cursor: default;
+}
+
+.rc-button:focus-visible {
+  outline: 2px solid #0a84ff;
+  outline-offset: 1px;
+}
+
+.rc-stop:not(:disabled) {
+  background: #d70015; /* white text 5.3:1 */
+}
+
+.rc-stop:hover:not(:disabled) {
+  background: #b50012;
+}
+
+.rc-discard {
+  width: 28px;
+  padding: 0;
+}
+
+.rec-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  padding: var(--space-4);
+}
+
+.rr-notice {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+}
+
+.rr-preview {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.rr-preview img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.rr-info {
+  margin: 0;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.rr-info strong {
+  color: var(--text);
+}
+
+.rr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rr-spacer {
+  flex: 1;
+}
+
+.rr-center {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.rr-progress-label {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.rr-progress {
+  width: min(320px, 100%);
+}
+
+.recording-grid {
+  grid-template-columns: 120px 1fr;
+}
+
+.recording-row {
+  display: contents;
+}
+
+.recording-grid .recording-hint,
+.recording-grid .field-error {
+  grid-column: 2;
+  margin: 0;
+}
+
+.number-input {
+  width: 88px;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.number-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.number-input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.saving-stacked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.saving-hint {
+  margin: 0 0 0 24px;
+  font-size: 12px;
 }

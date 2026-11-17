@@ -45,6 +45,30 @@ impl RgbaImage {
         })
     }
 
+    /// Scale to standard size for a display with `scale` device pixels per
+    /// point (Retina: half width and height). Unchanged when `scale <= 1`.
+    pub fn into_standard_size(self, scale: f64) -> Self {
+        if scale.is_nan() || scale <= 1.0 {
+            return self;
+        }
+        let w = ((f64::from(self.width) / scale).round() as u32).max(1);
+        let h = ((f64::from(self.height) / scale).round() as u32).max(1);
+        if (w, h) == (self.width, self.height) {
+            return self;
+        }
+        let Some(buffer) =
+            image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(self.width, self.height, self.data)
+        else {
+            unreachable!("RgbaImage always has width * height * 4 bytes");
+        };
+        let small = image::imageops::resize(&buffer, w, h, image::imageops::FilterType::CatmullRom);
+        Self {
+            width: w,
+            height: h,
+            data: small.into_raw(),
+        }
+    }
+
     fn is_opaque(&self) -> bool {
         self.data.as_chunks::<4>().0.iter().all(|p| p[3] == 255)
     }
@@ -424,6 +448,35 @@ mod tests {
             })
             .collect();
         RgbaImage::new(w, h, data).unwrap()
+    }
+
+    #[test]
+    fn standard_size_divides_by_the_display_scale() {
+        let img = image(400, 300);
+        let half = img.clone().into_standard_size(2.0);
+        assert_eq!((half.width, half.height), (200, 150));
+        assert_eq!(half.data.len(), 200 * 150 * 4);
+        let windows = img.clone().into_standard_size(1.25);
+        assert_eq!((windows.width, windows.height), (320, 240));
+        // Standard displays and odd input stay as they are.
+        let same = img.clone().into_standard_size(1.0);
+        assert_eq!((same.width, same.height), (400, 300));
+        assert_eq!(same.data, img.data);
+        let tiny = RgbaImage::new(1, 1, vec![9; 4])
+            .unwrap()
+            .into_standard_size(2.0);
+        assert_eq!((tiny.width, tiny.height), (1, 1));
+        // A solid colour stays that colour.
+        let solid = RgbaImage::new(4, 4, [10, 20, 30, 255].repeat(16)).unwrap();
+        let small = solid.into_standard_size(2.0);
+        assert!(
+            small
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| *p == [10, 20, 30, 255])
+        );
     }
 
     #[test]

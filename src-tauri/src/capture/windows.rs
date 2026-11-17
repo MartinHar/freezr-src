@@ -15,7 +15,9 @@ use windows_capture::settings::{
     MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
 };
 
-use super::{CaptureError, DisplayInfo, Frame, ScreenCapturer};
+use windows_capture::capture::CaptureControl;
+
+use super::{CaptureError, DisplayInfo, Frame, LatestFrame, Region, RegionStream, ScreenCapturer};
 
 /// How long to wait for the first frame of a display.
 const FRAME_TIMEOUT: Duration = Duration::from_secs(2);
@@ -134,6 +136,64 @@ fn capture_monitor(monitor: Monitor, info: DisplayInfo) -> Result<Frame, Capture
     })
 }
 
+/// Capture handler that crops every frame to the recorded region.
+struct RegionFrames {
+    sink: LatestFrame,
+    region: Region,
+}
+
+impl GraphicsCaptureApiHandler for RegionFrames {
+    type Flags = (LatestFrame, Region);
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
+        let (sink, region) = ctx.flags;
+        Ok(Self { sink, region })
+    }
+
+    fn on_frame_arrived(
+        &mut self,
+        frame: &mut WgcFrame,
+        _capture_control: InternalCaptureControl,
+    ) -> Result<(), Self::Error> {
+        let r = self.region;
+        if !r.fits(frame.width(), frame.height()) {
+            self.sink.fail(CaptureError::Failed(format!(
+                "region {r:?} outside frame {}x{}",
+                frame.width(),
+                frame.height()
+            )));
+            return Ok(());
+        }
+        match frame.buffer_crop(r.x, r.y, r.x + r.width, r.y + r.height) {
+            Ok(buffer) => {
+                let mut packed = Vec::new();
+                let rgba = buffer.as_nopadding_buffer(&mut packed).to_vec();
+                self.sink.set(rgba);
+            }
+            Err(e) => eprintln!("[freezr] region frame: {e}"),
+        }
+        Ok(())
+    }
+
+    fn on_closed(&mut self) -> Result<(), Self::Error> {
+        self.sink
+            .fail(CaptureError::DisplayGone(self.region.display_id));
+        Ok(())
+    }
+}
+
+/// A running Windows.Graphics.Capture session of one region.
+struct WinStream(CaptureControl<RegionFrames, Box<dyn std::error::Error + Send + Sync>>);
+
+impl RegionStream for WinStream {
+    fn stop(self: Box<Self>) {
+        if let Err(e) = self.0.stop() {
+            eprintln!("[freezr] stopping the region stream: {e}");
+        }
+    }
+}
+
 impl ScreenCapturer for WindowsCapturer {
     fn displays(&self) -> Result<Vec<DisplayInfo>, CaptureError> {
         Ok(monitors()?.into_iter().map(|(_, d)| d).collect())
@@ -145,6 +205,37 @@ impl ScreenCapturer for WindowsCapturer {
             .find(|(_, d)| d.id == wanted.id)
             .ok_or(CaptureError::DisplayGone(wanted.id))?;
         capture_monitor(monitor, info)
+    }
+
+    fn stream_region(
+        &self,
+        wanted: &DisplayInfo,
+        region: Region,
+        fps: u32,
+        sink: LatestFrame,
+    ) -> Result<Box<dyn RegionStream>, CaptureError> {
+        let (monitor, info) = monitors()?
+            .into_iter()
+            .find(|(_, d)| d.id == wanted.id)
+            .ok_or(CaptureError::DisplayGone(wanted.id))?;
+        if !region.fits(info.pixel_width, info.pixel_height) {
+            return Err(CaptureError::Failed("region outside the display".into()));
+        }
+        let settings = Settings::new(
+            monitor,
+            CursorCaptureSettings::WithCursor,
+            DrawBorderSettings::WithoutBorder,
+            SecondaryWindowSettings::Default,
+            MinimumUpdateIntervalSettings::Custom(Duration::from_secs_f64(
+                1.0 / f64::from(fps.max(1)),
+            )),
+            DirtyRegionSettings::Default,
+            ColorFormat::Rgba8,
+            (sink, region),
+        );
+        let control = RegionFrames::start_free_threaded(settings)
+            .map_err(|e| CaptureError::Failed(format!("start region stream: {e}")))?;
+        Ok(Box::new(WinStream(control)))
     }
 }
 

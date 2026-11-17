@@ -14,7 +14,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::capture::store::ProtocolResponse;
@@ -46,15 +46,7 @@ const BORDER_OUTSET: f64 = 3.0;
 const SETTLE: Duration = Duration::from_millis(300);
 
 /// The selected region, in device pixels of the display's frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Region {
-    pub display_id: u32,
-    pub x: u32,
-    pub y: u32,
-    pub width: u32,
-    pub height: u32,
-}
+pub use crate::capture::Region;
 
 /// Size of the panel's preview image; the pixels come from
 /// `freezr://localhost/scroll/preview?v=<version>`.
@@ -160,10 +152,7 @@ pub fn max_rows_for(width: u32, frame_height: u32) -> u32 {
 
 /// Copy `region` out of a tightly packed RGBA frame. `None` if it does not fit.
 pub fn crop(rgba: &[u8], frame_width: u32, frame_height: u32, region: &Region) -> Option<Vec<u8>> {
-    if region.width == 0
-        || region.height == 0
-        || region.x.checked_add(region.width)? > frame_width
-        || region.y.checked_add(region.height)? > frame_height
+    if !region.fits(frame_width, frame_height)
         || rgba.len() != frame_width as usize * frame_height as usize * 4
     {
         return None;
@@ -658,7 +647,7 @@ fn open_editor(app: &AppHandle, meta: &StitchedMeta, display: &DisplayInfo) {
 // ---------------------------------------------------------------------------
 // Border and panel windows
 
-fn helper_window(
+pub(crate) fn helper_window(
     app: &AppHandle,
     label: &str,
     title: &str,

@@ -266,6 +266,26 @@ fn finish_with_toast(
     toast::show(app, shown_on, &all, payload);
 }
 
+/// Settings → Saving → standard size: scale down by the display's scale.
+fn sized_for_saving(
+    app: &AppHandle,
+    image: RgbaImage,
+    display: Option<u32>,
+    saving: &crate::settings::Saving,
+) -> RgbaImage {
+    if !saving.standard_size {
+        return image;
+    }
+    let scale = display
+        .and_then(|id| {
+            crate::overlay::known_displays(app)
+                .into_iter()
+                .find(|d| d.id == id)
+        })
+        .map_or(1.0, |d| d.scale_factor);
+    image.into_standard_size(scale)
+}
+
 fn saving_settings(app: &AppHandle) -> Result<crate::settings::Saving, String> {
     let state = app.state::<AppState>();
     let settings = state.settings.lock().map_err(|e| e.to_string())?;
@@ -299,6 +319,7 @@ pub async fn copy_image(
 ) -> Result<(), String> {
     let (image, display) = read_image(&request)?;
     let saving = saving_settings(&app)?;
+    let image = sized_for_saving(&app, image, display, &saving);
     output::copy_image(&image, saving.format, saving.jpg_quality).map_err(|e| e.to_string())?;
     finish_with_toast(
         &app,
@@ -323,6 +344,7 @@ pub async fn save_image(
 ) -> Result<Option<String>, String> {
     let (image, display) = read_image(&request)?;
     let saving = saving_settings(&app)?;
+    let image = sized_for_saving(&app, image, display, &saving);
     let folder = save_folder(&app, &saving);
     let save_as = request
         .headers()
@@ -473,4 +495,78 @@ pub fn release_stitched_image(app: AppHandle, version: u64) {
 #[tauri::command]
 pub fn close_scroll_editor(app: AppHandle) {
     crate::scroll::close_editor(&app);
+}
+
+// ---------------------------------------------------------------------------
+// GIF recording (step 08)
+
+/// Options of `start_recording`; missing values come from the settings.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RecordOptions {
+    pub fps: Option<u32>,
+}
+
+/// Leave the overlay and record `region` (device pixels of the display's frame).
+#[tauri::command]
+pub fn start_recording(
+    app: AppHandle,
+    region: crate::capture::Region,
+    options: Option<RecordOptions>,
+) -> Result<(), String> {
+    crate::record::start(&app, region, options.unwrap_or_default().fps)
+}
+
+/// Stop and encode (same as the record hotkey while recording).
+#[tauri::command]
+pub fn stop_recording(app: AppHandle) {
+    crate::record::stop(&app);
+}
+
+/// Discard the recording (while recording, encoding, or after).
+#[tauri::command]
+pub fn cancel_recording(app: AppHandle) {
+    crate::record::cancel(&app);
+}
+
+#[tauri::command]
+pub fn get_recording_status(app: AppHandle) -> crate::record::RecordStatus {
+    crate::record::status(&app)
+}
+
+/// Save the GIF to the save folder, or with `saveAs` to a path chosen in a
+/// native dialog (`None` when the dialog is cancelled).
+#[tauri::command]
+pub async fn save_recording(app: AppHandle, save_as: bool) -> Result<Option<String>, String> {
+    let saving = saving_settings(&app)?;
+    let folder = save_folder(&app, &saving);
+    let chosen = if save_as {
+        use tauri_plugin_dialog::DialogExt;
+        let name = format!(
+            "{}.gif",
+            crate::record::file_stem(chrono::Local::now().naive_local())
+        );
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_file_name(name)
+            .set_title("Save recording")
+            .add_filter("GIF animation", &["gif"]);
+        if folder.is_dir() {
+            dialog = dialog.set_directory(&folder);
+        }
+        match dialog.blocking_save_file().and_then(|p| p.into_path().ok()) {
+            Some(p) => Some(p),
+            None => return Ok(None),
+        }
+    } else {
+        None
+    };
+    crate::record::save(&app, &folder, chosen).map(|p| Some(p.to_string_lossy().into_owned()))
+}
+
+/// Put the GIF on the clipboard as a file.
+#[tauri::command]
+pub async fn copy_recording_file(app: AppHandle) -> Result<(), String> {
+    crate::record::copy_file(&app)
 }

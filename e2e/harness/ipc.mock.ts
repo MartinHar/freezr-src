@@ -73,6 +73,7 @@ export const META: FrameMeta = {
   showLatency: false,
   drawnNatively: false,
   scrolling: false,
+  recording: false,
 };
 
 export function frameUrl(): string {
@@ -121,9 +122,9 @@ const settings: Settings = {
     record: "Alt+Shift+R",
     openHistory: "Alt+Shift+H",
   },
-  saving: { directory: null, format: "png", jpgQuality: 90, alsoCopy: false },
+  saving: { directory: null, format: "png", jpgQuality: 90, alsoCopy: false, standardSize: false },
   history: { enabled: true, retention: "days30" },
-  recording: { fps: 15 },
+  recording: { fps: 12, maxSeconds: 60, maxWidth: 1280 },
   annotation: { tools: {}, includeRulersInExport: true },
   advanced: { showDockIcon: false, debugLatencyOverlay: false },
 };
@@ -252,4 +253,72 @@ export async function finishScrollingCapture() {
 
 export async function cancelScrollingCapture() {
   record("cancelScrollingCapture");
+}
+
+// --- GIF recording (step 08; `/?view=rec-control`, `/?view=rec-result`) ------
+
+export async function startRecording(region: unknown, options?: unknown) {
+  record("startRecording", region, options ?? null);
+}
+
+export async function onRecordHotkey(handler: () => void) {
+  const h: Handler = () => handler();
+  handlers.set("record-hotkey", h);
+  return () => {
+    if (handlers.get("record-hotkey") === h) handlers.delete("record-hotkey");
+  };
+}
+
+/** A 1 x 1 GIF, so the preview <img> loads in the plain browser. */
+export function recordingUrl(): string {
+  return "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==";
+}
+
+export async function getRecordingStatus() {
+  record("getRecordingStatus");
+  const view = new URLSearchParams(location.search).get("view");
+  if (view === "rec-result") {
+    return {
+      phase: "ready",
+      elapsedMs: 10_200,
+      maxMs: 60_000,
+      done: 37,
+      total: 37,
+      message: "Recording stopped at the 60 s limit.",
+      result: {
+        version: 1,
+        width: 800,
+        height: 600,
+        bytes: 1_468_006,
+        durationMs: 10_200,
+        frames: 37,
+      },
+    };
+  }
+  return {
+    phase: "recording",
+    elapsedMs: 59_000,
+    maxMs: 300_000,
+    done: 0,
+    total: 0,
+    message: null,
+    result: null,
+  };
+}
+
+export async function stopRecording() {
+  record("stopRecording");
+}
+
+export async function cancelRecording() {
+  record("cancelRecording");
+}
+
+export async function saveRecording(saveAs: boolean) {
+  record("saveRecording", saveAs);
+  return "/Users/test/Pictures/Freezr/rec_2026-01-01_00-00-00.gif";
+}
+
+export async function copyRecordingFile() {
+  record("copyRecordingFile");
 }

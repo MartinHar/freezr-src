@@ -16,9 +16,15 @@ async function getSettingsValue(): Promise<Settings> {
       record: "Alt+Shift+R",
       openHistory: "Alt+Shift+H",
     },
-    saving: { directory: null, format: "png", jpgQuality: 90, alsoCopy: false },
+    saving: {
+      directory: null,
+      format: "png",
+      jpgQuality: 90,
+      alsoCopy: false,
+      standardSize: false,
+    },
     history: { enabled: true, retention: "days30" },
-    recording: { fps: 15 },
+    recording: { fps: 12, maxSeconds: 60, maxWidth: 1280 },
     annotation: { tools: {}, includeRulersInExport: true },
     advanced: { showDockIcon: false, debugLatencyOverlay: false },
   };

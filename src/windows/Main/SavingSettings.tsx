@@ -8,6 +8,7 @@ import {
   type SettingsPatch,
 } from "../../lib/ipc";
 import { homeFrom, shortPath } from "../../lib/paths";
+import { detectPlatform } from "../../lib/shortcut";
 
 interface Props {
   settings: Settings;
@@ -130,6 +131,25 @@ export function SavingSettings({ settings, onChanged }: Props) {
         />
         Also copy to clipboard after saving
       </label>
+
+      <span className="saving-label" aria-hidden="true" />
+      <div className="saving-stacked">
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={saving.standardSize}
+            aria-describedby="saving-standard-size-hint"
+            onChange={(e) => void save({ standardSize: e.target.checked })}
+          />
+          {detectPlatform() === "mac"
+            ? "Save Retina screenshots at standard size"
+            : "Save high-DPI screenshots at standard size"}
+        </label>
+        <p className="muted saving-hint" id="saving-standard-size-hint">
+          Halves width and height on 2× displays: smaller files, slightly less sharp text. Also
+          applies to Copy and to GIF recordings.
+        </p>
+      </div>
 
       {error && (
         <p className="field-error" role="alert">

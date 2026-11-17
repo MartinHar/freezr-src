@@ -3,6 +3,7 @@ mod hotkeys;
 mod ipc;
 mod output;
 mod overlay;
+mod record;
 mod scroll;
 mod settings;
 mod stitch;
@@ -70,6 +71,8 @@ pub fn run() {
                 std::thread::spawn(move || {
                     let res = if path.starts_with("/scroll/") {
                         app.state::<scroll::ScrollState>().respond(&path)
+                    } else if path.starts_with("/rec/") {
+                        app.state::<record::RecordState>().respond(&path)
                     } else {
                         app.state::<overlay::CaptureState>().frames.respond(&path)
                     };
@@ -100,6 +103,7 @@ pub fn run() {
             // finds it.
             app.manage(overlay::CaptureState::new(capture::platform_capturer()));
             app.manage(scroll::ScrollState::default());
+            app.manage(record::RecordState::default());
             app.manage(hotkeys::Hotkeys::default());
             app.state::<hotkeys::Hotkeys>()
                 .register_all(handle, &settings.shortcuts);
@@ -141,10 +145,12 @@ pub fn run() {
                     overlay::cancel(window.app_handle());
                 }
             }
-            if let WindowEvent::Destroyed = event
-                && window.label() == scroll::EDITOR_WINDOW
-            {
-                scroll::editor_closed(window.app_handle());
+            if let WindowEvent::Destroyed = event {
+                if window.label() == scroll::EDITOR_WINDOW {
+                    scroll::editor_closed(window.app_handle());
+                } else if window.label() == record::RESULT_WINDOW {
+                    record::result_closed(window.app_handle());
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -175,7 +181,13 @@ pub fn run() {
             ipc::get_scroll_status,
             ipc::get_stitched_image,
             ipc::release_stitched_image,
-            ipc::close_scroll_editor
+            ipc::close_scroll_editor,
+            ipc::start_recording,
+            ipc::stop_recording,
+            ipc::cancel_recording,
+            ipc::get_recording_status,
+            ipc::save_recording,
+            ipc::copy_recording_file
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Freezr app")

@@ -331,7 +331,20 @@ impl Hotkeys {
                     crate::overlay::trigger_scrolling_capture(app);
                 }
             }
-            HotkeyAction::Record => {}
+            HotkeyAction::Record => {
+                if crate::record::is_recording(app) {
+                    crate::record::stop(app);
+                } else if crate::record::is_active(app) {
+                    crate::record::focus_result(app);
+                } else if crate::scroll::is_active(app) {
+                    // Scroll mode owns the screen; ignore.
+                } else if crate::overlay::is_open(app) {
+                    // The overlay records its current selection.
+                    let _ = app.emit("record-hotkey", ());
+                } else {
+                    crate::overlay::trigger_recording_capture(app);
+                }
+            }
         }
     }
 

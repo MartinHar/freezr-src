@@ -23,6 +23,7 @@ import {
   Redo2,
   Ruler,
   ScrollText,
+  Video,
   Square,
   Type,
   Undo2,
@@ -81,6 +82,10 @@ interface Props {
   onScrollCapture?: () => void;
   /** Shortcut label of the scrolling-capture hotkey. */
   scrollShortcut?: string;
+  /** Record this selection as a GIF (overlay only). */
+  onRecord?: () => void;
+  /** Shortcut label of the record hotkey. */
+  recordShortcut?: string;
   left: number;
   top: number;
   side: string;
@@ -242,16 +247,28 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
         </div>
       )}
 
-      {props.onScrollCapture && (
+      {(props.onScrollCapture || props.onRecord) && (
         <div className="tb-group">
-          <IconButton
-            label="Scrolling capture"
-            shortcut={props.scrollShortcut}
-            disabled={props.busy}
-            onClick={props.onScrollCapture}
-          >
-            <ScrollText size={18} />
-          </IconButton>
+          {props.onScrollCapture && (
+            <IconButton
+              label="Scrolling capture"
+              shortcut={props.scrollShortcut}
+              disabled={props.busy}
+              onClick={props.onScrollCapture}
+            >
+              <ScrollText size={18} />
+            </IconButton>
+          )}
+          {props.onRecord && (
+            <IconButton
+              label="Record GIF"
+              shortcut={props.recordShortcut}
+              disabled={props.busy}
+              onClick={props.onRecord}
+            >
+              <Video size={18} />
+            </IconButton>
+          )}
         </div>
       )}
 

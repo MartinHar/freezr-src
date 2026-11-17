@@ -22,13 +22,20 @@ export interface Settings {
     jpgQuality: number;
     /** Also copy to the clipboard after saving. */
     alsoCopy: boolean;
+    /** Save / copy screenshots of Retina (high-DPI) displays at standard size. */
+    standardSize: boolean;
   };
   history: {
     enabled: boolean;
     retention: HistoryRetention;
   };
   recording: {
+    /** Frames per second, 5–30. */
     fps: number;
+    /** Stops by itself after this many seconds, 5–300. */
+    maxSeconds: number;
+    /** Wider recordings are scaled down to this width, 320–3840 px. */
+    maxWidth: number;
   };
   annotation: {
     /** Last-used style per tool, in logical pixels. */
@@ -123,6 +130,8 @@ export interface FrameMeta {
    * enters scroll mode instead of the editor.
    */
   scrolling: boolean;
+  /** Started with the record hotkey: confirming the selection records it. */
+  recording: boolean;
 }
 
 /**
@@ -374,4 +383,80 @@ export function closeScrollEditor(): Promise<void> {
 /** The scrolling-capture hotkey was pressed while the overlay is open. */
 export function onScrollHotkey(handler: () => void): Promise<UnlistenFn> {
   return listen<null>("scroll-hotkey", () => handler());
+}
+
+// ---------------------------------------------------------------------------
+// GIF recording (step 08)
+
+export type RecordPhase = "idle" | "starting" | "recording" | "encoding" | "ready" | "failed";
+
+/** The encoded GIF; the file is at `recordingUrl(version)`. */
+export interface RecordResult {
+  version: number;
+  width: number;
+  height: number;
+  /** File size in bytes. */
+  bytes: number;
+  durationMs: number;
+  frames: number;
+}
+
+/** Sent with `recording-status` to the control and result windows. */
+export interface RecordStatus {
+  phase: RecordPhase;
+  /** Recording time so far (updated about once a second). */
+  elapsedMs: number;
+  maxMs: number;
+  /** Encoding progress. */
+  done: number;
+  total: number;
+  result: RecordResult | null;
+  /** Notice (maximum length reached) or error text. */
+  message: string | null;
+}
+
+/** Sent with `recording-progress` while encoding. */
+export interface RecordProgress {
+  done: number;
+  total: number;
+}
+
+/** URL of the encoded GIF. */
+export function recordingUrl(version: number, userAgent: string = navigator.userAgent): string {
+  const base = /Windows/i.test(userAgent) ? "http://freezr.localhost" : "freezr://localhost";
+  return `${base}/rec/result.gif?v=${version}`;
+}
+
+/** Leave the overlay and record `region`. Rejects with a human message. */
+export function startRecording(region: ScrollRegion, options?: { fps?: number }): Promise<void> {
+  return invoke<void>("start_recording", { region, options: options ?? null });
+}
+
+/** Stop and encode. */
+export function stopRecording(): Promise<void> {
+  return invoke<void>("stop_recording");
+}
+
+/** Discard: stop without saving, or drop the finished GIF. Temp files are deleted. */
+export function cancelRecording(): Promise<void> {
+  return invoke<void>("cancel_recording");
+}
+
+export function getRecordingStatus(): Promise<RecordStatus> {
+  return invoke<RecordStatus>("get_recording_status");
+}
+
+/** Save to the save folder, or ask for a path first. `null` when the dialog was cancelled. */
+export function saveRecording(saveAs: boolean): Promise<string | null> {
+  return invoke<string | null>("save_recording", { saveAs });
+}
+
+/** Put the GIF file on the clipboard. */
+export function copyRecordingFile(): Promise<void> {
+  return invoke<void>("copy_recording_file");
+}
+
+/** The record hotkey was pressed while the overlay is open. */
+export function onRecordHotkey(handler: () => void): Promise<UnlistenFn> {
+  return listen<null>("record-hotkey", () => handler());
 }

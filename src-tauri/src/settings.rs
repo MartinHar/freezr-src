@@ -92,6 +92,9 @@ pub struct Saving {
     pub jpg_quality: u8,
     /// Also put the image on the clipboard after saving.
     pub also_copy: bool,
+    /// Save and copy screenshots of high-resolution (Retina) displays at
+    /// standard size: width and height divided by the display scale.
+    pub standard_size: bool,
 }
 
 impl Default for Saving {
@@ -101,6 +104,7 @@ impl Default for Saving {
             format: ImageFormat::Png,
             jpg_quality: 90,
             also_copy: false,
+            standard_size: false,
         }
     }
 }
@@ -134,12 +138,21 @@ impl Default for History {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Recording {
+    /// Frames per second (5–30).
     pub fps: u32,
+    /// Recording stops by itself after this many seconds (5–300).
+    pub max_seconds: u32,
+    /// Wider recordings are scaled down to this width in pixels (320–3840).
+    pub max_width: u32,
 }
 
 impl Default for Recording {
     fn default() -> Self {
-        Self { fps: 15 }
+        Self {
+            fps: 12,
+            max_seconds: 60,
+            max_width: 2560,
+        }
     }
 }
 

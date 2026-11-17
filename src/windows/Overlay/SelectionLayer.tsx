@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { emptyDoc, type Doc } from "../../editor/history";
-import { onScrollHotkey } from "../../lib/ipc";
-import { useOverlay } from "./context";
+import { onRecordHotkey, onScrollHotkey } from "../../lib/ipc";
+import { useOverlay, type OverlayServices } from "./context";
 import { placeLabel } from "../../overlay/placement";
 import {
   HANDLES,
@@ -50,7 +50,12 @@ interface Props {
   onPhaseChange?: (phase: Phase, selection: Rect | null) => void;
   /** Started with the scrolling-capture hotkey: confirming starts scroll mode. */
   scrollIntent?: boolean;
+  /** Started with the record hotkey: confirming starts recording. */
+  recordIntent?: boolean;
 }
+
+/** What confirming the selection (Enter / double-click) does. */
+type Intent = "edit" | "scroll" | "record";
 
 function labelText(r: Rect): string {
   return `${r.width} × ${r.height}`;
@@ -69,9 +74,12 @@ export function SelectionLayer({
   clearToken,
   onPhaseChange,
   scrollIntent = false,
+  recordIntent = false,
 }: Props) {
   const services = useOverlay();
-  const [intent, setIntent] = useState(scrollIntent);
+  const [intent, setIntent] = useState<Intent>(
+    scrollIntent ? "scroll" : recordIntent ? "record" : "edit",
+  );
   const [selection, setSelection] = useState<Rect | null>(null);
   // Annotations of this capture; kept when going back to adjust the selection.
   const [doc, setDocState] = useState<Doc>(emptyDoc);
@@ -91,16 +99,21 @@ export function SelectionLayer({
     state.current = { selection, phase, onCancel, intent, services };
   });
 
-  // The scrolling-capture hotkey while the overlay is open: use the current
-  // selection, or confirm the next one into scroll mode.
+  // The scrolling-capture or record hotkey while the overlay is open: use the
+  // current selection, or confirm the next one into that mode.
   useEffect(() => {
-    const unlisten = onScrollHotkey(() => {
+    const unlistenScroll = onScrollHotkey(() => {
       const { selection, services } = state.current;
       if (selection && services.startScroll) services.startScroll(selection);
-      else setIntent(true);
+      else setIntent("scroll");
+    });
+    const unlistenRecord = onRecordHotkey(() => {
+      const { selection, services } = state.current;
+      if (selection && services.startRecord) services.startRecord(selection);
+      else setIntent("record");
     });
     return () => {
-      unlisten.then((fn) => fn()).catch(() => {});
+      for (const p of [unlistenScroll, unlistenRecord]) p.then((fn) => fn()).catch(() => {});
     };
   }, []);
 
@@ -147,8 +160,7 @@ export function SelectionLayer({
       if (!selection) return;
       if (key === "Enter") {
         event.preventDefault();
-        if (intent && services.startScroll) services.startScroll(selection);
-        else setPhase("editing");
+        confirm(selection, intent, services);
         return;
       }
       const step = event.shiftKey ? 10 : 1;
@@ -221,7 +233,12 @@ export function SelectionLayer({
     if (phase !== "selecting" || !selection) return;
     const p = toDevice({ x: event.clientX, y: event.clientY }, scale);
     if (hitTest(selection, p, 0) !== "inside") return;
-    if (intent && services.startScroll) services.startScroll(selection);
+    confirm(selection, intent, services);
+  }
+
+  function confirm(selection: Rect, intent: Intent, services: OverlayServices) {
+    if (intent === "scroll" && services.startScroll) services.startScroll(selection);
+    else if (intent === "record" && services.startRecord) services.startRecord(selection);
     else setPhase("editing");
   }
 
@@ -254,9 +271,11 @@ export function SelectionLayer({
       onDoubleClick={onDoubleClick}
     >
       {!css && <div className="dim-full" />}
-      {intent && phase === "selecting" && (
+      {intent !== "edit" && phase === "selecting" && (
         <div className="scroll-hint" role="status" data-testid="scroll-hint">
-          Scrolling capture: select the area to scroll, then press Enter
+          {intent === "scroll"
+            ? "Scrolling capture: select the area to scroll, then press Enter"
+            : "Record GIF: select the area to record, then press Enter"}
         </div>
       )}
       {css && (

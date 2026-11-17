@@ -1,6 +1,13 @@
 //! Test double for [`ScreenCapturer`]: produces solid-colour frames.
 
-use super::{CaptureError, DisplayInfo, Frame, Permission, Rect, ScreenCapturer};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use super::{
+    CaptureError, DisplayInfo, Frame, LatestFrame, Permission, Rect, Region, RegionStream,
+    ScreenCapturer,
+};
 
 pub struct FakeCapturer {
     pub displays: Vec<DisplayInfo>,
@@ -78,5 +85,55 @@ impl ScreenCapturer for FakeCapturer {
             rgba: fake_pixel(display.id).repeat((w * h) as usize),
             native: None,
         })
+    }
+
+    fn stream_region(
+        &self,
+        display: &DisplayInfo,
+        region: Region,
+        fps: u32,
+        sink: LatestFrame,
+    ) -> Result<Box<dyn RegionStream>, CaptureError> {
+        self.start_fake_stream(display, region, fps, sink)
+    }
+}
+
+/// Fake region stream: a thread that writes a solid frame at the frame rate.
+pub struct FakeStream {
+    running: Arc<AtomicBool>,
+}
+
+impl RegionStream for FakeStream {
+    fn stop(self: Box<Self>) {
+        self.running.store(false, Ordering::SeqCst);
+    }
+}
+
+impl FakeCapturer {
+    fn start_fake_stream(
+        &self,
+        display: &DisplayInfo,
+        region: Region,
+        fps: u32,
+        sink: LatestFrame,
+    ) -> Result<Box<dyn RegionStream>, CaptureError> {
+        if self.denied {
+            return Err(CaptureError::PermissionDenied);
+        }
+        if !region.fits(display.pixel_width, display.pixel_height) {
+            return Err(CaptureError::Failed("region outside the display".into()));
+        }
+        let running = Arc::new(AtomicBool::new(true));
+        let flag = running.clone();
+        let pixel = fake_pixel(display.id);
+        let pixels = (region.width * region.height) as usize;
+        let interval = Duration::from_secs_f64(1.0 / f64::from(fps.max(1)));
+        std::thread::spawn(move || {
+            while flag.load(Ordering::SeqCst) {
+                sink.set(pixel.repeat(pixels));
+                std::thread::sleep(interval);
+            }
+        });
+        Ok(Box::new(FakeStream { running }))
     }
 }

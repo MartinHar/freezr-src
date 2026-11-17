@@ -16,6 +16,10 @@ export interface OverlayServices {
   startScroll?: (selection: Rect) => void;
   /** Shortcut label of the scrolling-capture hotkey, for its tooltip. */
   scrollShortcut?: string;
+  /** Record this selection as a GIF, after a 3-2-1 countdown (overlay only). */
+  startRecord?: (selection: Rect) => void;
+  /** Shortcut label of the record hotkey, for its tooltip. */
+  recordShortcut?: string;
 }
 
 export const OverlayContext = createContext<OverlayServices>({

@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { setSettings, type Settings } from "../../lib/ipc";
+import { RecordingSettings } from "./RecordingSettings";
 import { SavingSettings } from "./SavingSettings";
 import { ShortcutSettings } from "./ShortcutSettings";
 
-// The remaining groups get their controls step by step (Recording in 08,
-// History in 09, the rest of Advanced in 10).
+// The remaining groups get their controls step by step (History in 09,
+// the rest of Advanced in 10).
 
 const GROUPS: { title: string; description: string }[] = [
   { title: "History", description: "How long Freezr keeps your recent captures." },
-  { title: "Recording", description: "Frame rate and limits for GIF recordings." },
 ];
 
 interface Props {
@@ -29,6 +29,11 @@ export function SettingsTab({ settings, onSettingsChanged }: Props) {
         <h2 id="group-Saving">Saving</h2>
         <p className="muted">Where Save (⌘S / Ctrl+S) puts screenshots, and in which format.</p>
         {settings && <SavingSettings settings={settings} onChanged={onSettingsChanged} />}
+      </section>
+      <section className="settings-group" aria-labelledby="group-Recording">
+        <h2 id="group-Recording">Recording</h2>
+        <p className="muted">Frame rate and limits for GIF recordings.</p>
+        {settings && <RecordingSettings settings={settings} onChanged={onSettingsChanged} />}
       </section>
       {GROUPS.map((group) => (
         <section

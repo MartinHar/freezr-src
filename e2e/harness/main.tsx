@@ -6,6 +6,8 @@ import ReactDOM from "react-dom/client";
 import { Overlay } from "../../src/windows/Overlay/Overlay";
 import { ScrollEditorWindow } from "../../src/windows/Scroll/ScrollEditorWindow";
 import { ScrollPanel } from "../../src/windows/Scroll/ScrollPanel";
+import { RecordControl } from "../../src/windows/Record/RecordControl";
+import { RecordResult } from "../../src/windows/Record/RecordResult";
 import "../../src/styles.css";
 
 const view = new URLSearchParams(location.search).get("view");
@@ -17,6 +19,10 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <ScrollEditorWindow />
     ) : view === "scroll-panel" ? (
       <ScrollPanel />
+    ) : view === "rec-control" ? (
+      <RecordControl />
+    ) : view === "rec-result" ? (
+      <RecordResult />
     ) : (
       <Overlay displayId={1} />
     )}

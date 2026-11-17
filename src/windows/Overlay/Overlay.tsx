@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { detectPlatform, formatShortcut } from "../../lib/shortcut";
 import { OverlayContext, type OverlayServices } from "./context";
 import { SelectionLayer } from "./SelectionLayer";
+import type { Rect } from "../../editor/types";
 import {
   cancelCapture,
   claimSelection,
   getSettings,
   setSettings,
   startScrollingCapture,
+  startRecording,
   type Settings,
   type ToolStyle,
   frameUrl,
@@ -67,6 +69,9 @@ export function Overlay({ displayId }: Props) {
   const [clearToken, setClearToken] = useState(0);
   const [annotation, setAnnotation] = useState<Settings["annotation"] | null>(null);
   const [scrollCombo, setScrollCombo] = useState<string | null>(null);
+  const [recordCombo, setRecordCombo] = useState<string | null>(null);
+  // 3-2-1 before recording starts; Esc cancels it.
+  const [countdown, setCountdown] = useState<{ selection: Rect; left: number } | null>(null);
   const [toastMessage, setToastMessage] = useState<{
     text: string;
     kind: "info" | "error";
@@ -89,6 +94,8 @@ export function Overlay({ displayId }: Props) {
       isMac: detectPlatform() === "mac",
       displayId,
       scrollShortcut: scrollCombo ? formatShortcut(scrollCombo, detectPlatform()) : undefined,
+      recordShortcut: recordCombo ? formatShortcut(recordCombo, detectPlatform()) : undefined,
+      startRecord: (selection) => setCountdown((c) => c ?? { selection, left: COUNTDOWN }),
       startScroll: (selection) => {
         startScrollingCapture({
           displayId,
@@ -116,7 +123,7 @@ export function Overlay({ displayId }: Props) {
         );
       },
     }),
-    [annotation, toast, displayId, scrollCombo],
+    [annotation, toast, displayId, scrollCombo, recordCombo],
   );
 
   useEffect(() => {
@@ -131,6 +138,7 @@ export function Overlay({ displayId }: Props) {
         .then((s) => {
           setAnnotation(s.annotation);
           setScrollCombo(s.shortcuts.captureScrolling);
+          setRecordCombo(s.shortcuts.record);
         })
         .catch((err) => console.error("Could not load settings", err));
       try {
@@ -168,6 +176,7 @@ export function Overlay({ displayId }: Props) {
 
     function clear() {
       session.current = null;
+      setCountdown(null);
       setToastMessage(null);
       setMeta(null);
       setLatency(null);
@@ -221,6 +230,35 @@ export function Overlay({ displayId }: Props) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [meta]);
 
+  // Countdown: one step a second, then record. Esc goes back to the selection.
+  useEffect(() => {
+    if (!countdown) return;
+    if (countdown.left === 0) {
+      const s = countdown.selection;
+      setCountdown(null);
+      startRecording({
+        displayId,
+        x: Math.round(s.x),
+        y: Math.round(s.y),
+        width: Math.round(s.width),
+        height: Math.round(s.height),
+      }).catch((err) => toast(String(err), "error"));
+      return;
+    }
+    const timer = setTimeout(() => setCountdown((c) => (c ? { ...c, left: c.left - 1 } : c)), 1000);
+    function onKeyDown(event: KeyboardEvent) {
+      // Before the selection layer sees it (it would also back out one level).
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.key === "Escape") setCountdown(null);
+    }
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+    };
+  }, [countdown, displayId, toast]);
+
   function cancel() {
     cancelCapture().catch((err) => console.error("Could not cancel capture", err));
   }
@@ -241,6 +279,14 @@ export function Overlay({ displayId }: Props) {
             }}
             clearToken={clearToken}
             scrollIntent={meta.scrolling}
+            recordIntent={meta.recording}
+          />
+        )}
+        {countdown && countdown.left > 0 && (
+          <Countdown
+            selection={countdown.selection}
+            scale={meta?.scaleFactor ?? 1}
+            left={countdown.left}
           />
         )}
         {latency !== null && (
@@ -259,5 +305,28 @@ export function Overlay({ displayId }: Props) {
         )}
       </div>
     </OverlayContext.Provider>
+  );
+}
+
+/** Seconds of the countdown before recording starts. */
+const COUNTDOWN = 3;
+
+/** Big 3-2-1 over the selection; blocks the pointer meanwhile. */
+function Countdown({ selection, scale, left }: { selection: Rect; scale: number; left: number }) {
+  const css = {
+    left: selection.x / scale,
+    top: selection.y / scale,
+    width: selection.width / scale,
+    height: selection.height / scale,
+  };
+  return (
+    <div className="countdown-layer" data-testid="countdown">
+      <div className="countdown-box" style={css}>
+        <span className="countdown-number" role="status" aria-live="assertive">
+          {left}
+        </span>
+        <span className="countdown-hint">Recording starts… Esc to cancel</span>
+      </div>
+    </div>
   );
 }
