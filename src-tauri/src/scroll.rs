@@ -102,8 +102,6 @@ struct Active {
     display: DisplayInfo,
     region: Region,
     stitcher: Option<Stitcher>,
-    /// Pixels of the last accepted frame (debug dumps of failed steps).
-    last_frame: Vec<u8>,
     busy: bool,
     finish_pending: bool,
     status: ScrollStatus,
@@ -273,36 +271,6 @@ pub fn panel_rect(display: &Rect, region: &Rect, size: (f64, f64)) -> Rect {
     }
 }
 
-/// Debug builds: keep the last failed pair of frames and the stitcher's view of
-/// them in `<app cache>/scroll-debug/`, to analyse real-world failures.
-fn debug_dump(app: &AppHandle, prev: &[u8], next: &[u8], region: &Region, explain: &str) {
-    if !cfg!(debug_assertions) {
-        return;
-    }
-    eprintln!("[freezr] scroll step did not line up:\n{explain}");
-    let Ok(cache) = app.path().app_cache_dir() else {
-        return;
-    };
-    let dir = cache.join("scroll-debug");
-    let result = std::fs::create_dir_all(&dir).and_then(|()| {
-        for (name, rgba) in [("prev.png", prev), ("next.png", next)] {
-            image::save_buffer(
-                dir.join(name),
-                rgba,
-                region.width,
-                region.height,
-                image::ExtendedColorType::Rgba8,
-            )
-            .map_err(std::io::Error::other)?;
-        }
-        std::fs::write(dir.join("explain.txt"), explain)
-    });
-    match result {
-        Ok(()) => eprintln!("[freezr] saved the failed pair in {}", dir.display()),
-        Err(e) => eprintln!("[freezr] could not save the failed pair: {e}"),
-    }
-}
-
 /// Human message for a capture failure during a step.
 fn capture_message(error: &CaptureError) -> String {
     match error {
@@ -352,7 +320,6 @@ pub fn start(app: &AppHandle, region: Region) -> Result<(), String> {
             display: display.clone(),
             region,
             stitcher: None,
-            last_frame: Vec::new(),
             busy: true,
             finish_pending: false,
             status: ScrollStatus {
@@ -457,15 +424,8 @@ fn run_step(app: &AppHandle, generation: u64) {
                     }
                     Some(st) => st.push(image).map(|_| ()),
                 };
-                if let Err(e) = &outcome
-                    && matches!(e, StitchError::NoOverlap | StitchError::ScrolledUp)
-                    && let Some(st) = active.stitcher.as_ref()
-                {
-                    debug_dump(app, &active.last_frame, &rgba, &region, &st.explain(image));
-                }
                 match outcome {
                     Ok(()) => {
-                        active.last_frame = rgba.clone();
                         let st = active.stitcher.as_ref().expect("stitcher");
                         active.status.message = None;
                         active.status.error = false;
@@ -797,21 +757,6 @@ mod tests {
             width,
             height,
         }
-    }
-
-    /// Analyse a dumped pair: `FREEZR_PAIR_DIR=<dir> cargo test real_pair -- --ignored --nocapture`.
-    #[test]
-    #[ignore = "needs a dumped pair of frames"]
-    fn real_pair() {
-        let dir =
-            std::path::PathBuf::from(std::env::var("FREEZR_PAIR_DIR").expect("FREEZR_PAIR_DIR"));
-        let load = |name: &str| image::open(dir.join(name)).expect(name).to_rgba8();
-        let (a, b) = (load("prev.png"), load("next.png"));
-        let (w, h) = a.dimensions();
-        let mut st = Stitcher::new(ImageRef::new(w, h, a.as_raw()).unwrap(), MAX_ROWS);
-        let next = ImageRef::new(w, h, b.as_raw()).unwrap();
-        println!("{}", st.explain(next));
-        println!("result: {:?}", st.push(next));
     }
 
     #[test]

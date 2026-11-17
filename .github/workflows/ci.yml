@@ -1,4 +1,4 @@
-# Windows compile check. Runs only when started by hand (Actions tab, or
+# Windows compile check, Rust tests and the UI in Edge. Runs only when started by hand (Actions tab, or
 # `gh workflow run ci.yml`), only when Windows code or Rust dependencies change.
 # macOS, frontend and license checks run locally (see the step "Verify"
 # commands), so they are not repeated here. No signing and no secrets.
@@ -43,3 +43,15 @@ jobs:
         run: cargo test
       - name: tauri build (debug, compile check)
         run: npm run tauri build -- --debug --no-bundle
+      # The overlay, editor and scrolling capture UI in Edge, the engine of
+      # WebView2 (Tauri's webview on Windows).
+      - name: Playwright (Edge)
+        run: npx playwright test --project=edge
+        env:
+          PW_EDGE: "1"
+      # Real Windows.Graphics.Capture on the runner. Hosted runners may have no
+      # usable desktop session, so a failure here is reported, not fatal.
+      - name: Real screen capture (best effort)
+        continue-on-error: true
+        working-directory: src-tauri
+        run: cargo test real_capture -- --ignored --nocapture

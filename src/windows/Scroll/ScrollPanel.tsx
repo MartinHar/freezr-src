@@ -120,7 +120,7 @@ export function ScrollPanel() {
         />
         <KeyRow
           keyLabel={isMac ? "⌫" : "Backspace"}
-          label="Undo step"
+          label="Undo"
           disabled={busy || steps < 2}
           onClick={() => undoScrollStep().catch(fail)}
         />

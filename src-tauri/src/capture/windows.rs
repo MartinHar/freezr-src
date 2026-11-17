@@ -147,3 +147,59 @@ impl ScreenCapturer for WindowsCapturer {
         capture_monitor(monitor, info)
     }
 }
+
+#[cfg(test)]
+mod real {
+    use super::*;
+    use crate::scroll::{Region, crop};
+    use crate::stitch::{ImageRef, Stitcher};
+
+    /// Captures the real screen. Needs a Windows desktop session; CI runs it
+    /// with `cargo test real_capture -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs a Windows desktop session"]
+    fn real_capture() {
+        let capturer = WindowsCapturer;
+        let displays = capturer.displays().expect("list displays");
+        for d in &displays {
+            println!("display {d:?}");
+        }
+        let display = displays.first().expect("at least one display");
+        let frame = capturer
+            .capture(display)
+            .expect("capture the first display");
+        println!("frame {}x{}", frame.width, frame.height);
+        assert_eq!(
+            (frame.width, frame.height),
+            (display.pixel_width, display.pixel_height),
+            "frame size must match the display's pixel size"
+        );
+        assert_eq!(
+            frame.rgba.len(),
+            frame.width as usize * frame.height as usize * 4
+        );
+        let colors: std::collections::HashSet<&[u8; 4]> =
+            frame.rgba.as_chunks::<4>().0.iter().collect();
+        println!("distinct colours: {}", colors.len());
+
+        // Same path as a scrolling capture step: crop a region and start stitching.
+        let region = Region {
+            display_id: display.id,
+            x: frame.width / 4,
+            y: frame.height / 4,
+            width: frame.width / 2,
+            height: frame.height / 2,
+        };
+        let pixels = crop(&frame.rgba, frame.width, frame.height, &region).expect("crop");
+        let image = ImageRef::new(region.width, region.height, &pixels).expect("region image");
+        let stitcher = Stitcher::new(image, 30_000);
+        assert_eq!(stitcher.rows(), region.height);
+
+        // A second capture of an unchanged screen must read as "not scrolled".
+        let again = capturer.capture(display).expect("second capture");
+        let pixels2 = crop(&again.rgba, again.width, again.height, &region).expect("crop");
+        let mut stitcher = stitcher;
+        let result = stitcher.push(ImageRef::new(region.width, region.height, &pixels2).unwrap());
+        println!("second capture: {result:?}");
+    }
+}

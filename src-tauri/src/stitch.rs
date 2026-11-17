@@ -252,42 +252,6 @@ pub fn find_overlap(prev: &RowSigs, next: &RowSigs) -> Result<Overlap, StitchErr
     }
 }
 
-/// Why two frames did not line up, for debugging: the best offsets found
-/// with their matching and differing rows, valid or not.
-pub fn explain(prev: &RowSigs, next: &RowSigs) -> String {
-    if prev.rows() != next.rows() || prev.strips != next.strips {
-        return "size mismatch".into();
-    }
-    let h = prev.rows();
-    let same = (0..h).filter(|&y| prev.row_eq(y, next, y)).count();
-    let mut rows: Vec<(i64, isize, usize, usize, usize)> = Vec::new();
-    let reach = h as isize - 1;
-    for d in -reach..=reach {
-        let start = 0isize.max(-d) as usize;
-        let end = (h as isize).min(h as isize - d) as usize;
-        let (mut m, mut x, mut c) = (0, 0, 0);
-        for y in start..end {
-            let ya = (y as isize + d) as usize;
-            let is_content = next.content[y] || prev.content[ya];
-            c += usize::from(is_content);
-            if prev.row_eq(ya, next, y) {
-                m += usize::from(is_content);
-            } else {
-                x += 1;
-            }
-        }
-        rows.push((m as i64 - x as i64, d, m, x, c));
-    }
-    rows.sort_by_key(|r| std::cmp::Reverse(r.0));
-    let mut out = format!("rows {h}, equal at the same position {same}\n");
-    for (_, d, m, x, c) in rows.iter().take(5) {
-        out.push_str(&format!(
-            "offset {d}: matching content rows {m} of {c}, differing rows {x}\n"
-        ));
-    }
-    out
-}
-
 /// Result of a successful step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StepInfo {
@@ -367,11 +331,6 @@ impl Stitcher {
             total_rows: self.rows as u32,
             steps: self.steps(),
         })
-    }
-
-    /// [`explain`] for `frame` against the last frame (debugging failures).
-    pub fn explain(&self, frame: ImageRef<'_>) -> String {
-        explain(&self.last, &RowSigs::of(frame))
     }
 
     /// Remove the last added step. False when only the first frame is left.
@@ -631,15 +590,6 @@ mod tests {
         let info = st.push(img(&frame(360, 200))).unwrap();
         assert_eq!(info.overlap.offset, 210);
         assert_eq!(st.rows(), 360 + h);
-    }
-
-    #[test]
-    fn explain_lists_the_best_offsets() {
-        let doc = document(1000, 31);
-        let a = RowSigs::of(img(&rows_of(&doc, 0, 300)));
-        let b = RowSigs::of(img(&rows_of(&doc, 120, 300)));
-        let text = explain(&a, &b);
-        assert!(text.contains("offset 120:"), "{text}");
     }
 
     #[test]

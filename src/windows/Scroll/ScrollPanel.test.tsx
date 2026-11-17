@@ -57,7 +57,7 @@ describe("ScrollPanel", () => {
     render(<ScrollPanel />);
     await emit(READY);
     await user.click(screen.getByRole("button", { name: /Next step/ }));
-    await user.click(screen.getByRole("button", { name: /Undo step/ }));
+    await user.click(screen.getByRole("button", { name: /Undo/ }));
     await user.click(screen.getByRole("button", { name: /Finish/ }));
     await user.click(screen.getByRole("button", { name: /Cancel/ }));
     expect(ipc.captureScrollStep).toHaveBeenCalledTimes(1);
