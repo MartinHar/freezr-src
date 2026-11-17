@@ -1,4 +1,5 @@
 mod capture;
+mod history;
 mod hotkeys;
 mod ipc;
 mod output;
@@ -69,15 +70,24 @@ pub fn run() {
                 let path = request.uri().path().replace("%2F", "/");
                 // Copying a 4K frame takes a few ms; keep it off the main thread.
                 std::thread::spawn(move || {
-                    let res = if path.starts_with("/scroll/") {
+                    let res = if path.starts_with(history::URL_PREFIX) {
+                        app.state::<history::HistoryState>().respond(&path)
+                    } else if path.starts_with("/scroll/") {
                         app.state::<scroll::ScrollState>().respond(&path)
                     } else if path.starts_with("/rec/") {
                         app.state::<record::RecordState>().respond(&path)
                     } else {
                         app.state::<overlay::CaptureState>().frames.respond(&path)
                     };
+                    // History file names are never reused, so they can be cached.
+                    let cache = if path.starts_with(history::URL_PREFIX) && res.status == 200 {
+                        "max-age=31536000, immutable"
+                    } else {
+                        "no-store"
+                    };
                     let response = tauri::http::Response::builder()
                         .status(res.status)
+                        .header(tauri::http::header::CACHE_CONTROL, cache)
                         .header(tauri::http::header::CONTENT_TYPE, res.content_type)
                         .header("Access-Control-Allow-Origin", "*")
                         .body(res.body)
@@ -110,6 +120,8 @@ pub fn run() {
             app.manage(AppState {
                 settings: Mutex::new(settings),
             });
+            app.manage(history::HistoryState::open(handle));
+            history::start_maintenance(handle);
 
             tray::create(handle)?;
             overlay::precreate_overlays(handle);
@@ -187,7 +199,18 @@ pub fn run() {
             ipc::cancel_recording,
             ipc::get_recording_status,
             ipc::save_recording,
-            ipc::copy_recording_file
+            ipc::copy_recording_file,
+            ipc::history_list,
+            ipc::history_usage,
+            ipc::history_delete,
+            ipc::history_undo_delete,
+            ipc::history_purge,
+            ipc::history_clear,
+            ipc::history_copy,
+            ipc::history_save_as,
+            ipc::history_reveal,
+            ipc::history_open_in_editor,
+            ipc::history_start_drag
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Freezr app")

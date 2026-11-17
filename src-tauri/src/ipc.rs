@@ -48,7 +48,12 @@ pub fn set_settings(app: AppHandle, patch: Value) -> Result<Settings, String> {
         crate::apply_dock_visibility(&app, next.advanced.show_dock_icon);
     }
 
+    let retention_changed = next.history.retention != current.history.retention;
     *current = next.clone();
+    drop(current);
+    if retention_changed {
+        crate::history::prune_now(&app);
+    }
     Ok(next)
 }
 
@@ -309,6 +314,21 @@ fn save_folder(app: &AppHandle, saving: &crate::settings::Saving) -> PathBuf {
         .unwrap_or_else(|| default_folder(app))
 }
 
+/// Add the copied / saved image to history (background; never fails the capture).
+fn record_in_history(
+    app: &AppHandle,
+    from: &tauri::WebviewWindow,
+    image: RgbaImage,
+    saved: Option<PathBuf>,
+) {
+    let kind = if from.label() == crate::scroll::EDITOR_WINDOW {
+        crate::scroll::editor_kind(app)
+    } else {
+        crate::history::Kind::Image
+    };
+    crate::history::record(app, crate::history::Capture::Image { image, kind }, saved);
+}
+
 /// Copy the flattened image to the clipboard, close the overlay, show a toast.
 /// On error the overlay stays open and the message is shown there.
 #[tauri::command]
@@ -321,6 +341,7 @@ pub async fn copy_image(
     let saving = saving_settings(&app)?;
     let image = sized_for_saving(&app, image, display, &saving);
     output::copy_image(&image, saving.format, saving.jpg_quality).map_err(|e| e.to_string())?;
+    record_in_history(&app, &window, image, None);
     finish_with_toast(
         &app,
         &window,
@@ -375,6 +396,7 @@ pub async fn save_image(
         }
     }
     let path_text = path.to_string_lossy().into_owned();
+    record_in_history(&app, &window, image, Some(path));
     finish_with_toast(
         &app,
         &window,
@@ -569,4 +591,160 @@ pub async fn save_recording(app: AppHandle, save_as: bool) -> Result<Option<Stri
 #[tauri::command]
 pub async fn copy_recording_file(app: AppHandle) -> Result<(), String> {
     crate::record::copy_file(&app)
+}
+
+// ---------------------------------------------------------------------------
+// History (step 09)
+
+use crate::history::{self, Changed, HistoryState, store as hstore};
+
+/// One page of the history grid, newest first.
+#[tauri::command]
+pub fn history_list(
+    state: State<'_, HistoryState>,
+    query: hstore::ListQuery,
+) -> Result<hstore::ListPage, String> {
+    state.with(|s| s.list(&query))
+}
+
+#[tauri::command]
+pub fn history_usage(state: State<'_, HistoryState>) -> Result<hstore::Usage, String> {
+    state.with(|s| s.usage())
+}
+
+/// Hide items at once (soft delete). The History tab shows Undo for 5 s,
+/// then calls `history_purge`.
+#[tauri::command]
+pub fn history_delete(app: AppHandle, ids: Vec<i64>) -> Result<Vec<i64>, String> {
+    let removed = app
+        .state::<HistoryState>()
+        .with(|s| s.soft_delete(&ids, history::now_ms()))?;
+    history::emit_changed(
+        &app,
+        Changed {
+            added: None,
+            removed: removed.clone(),
+        },
+    );
+    Ok(removed)
+}
+
+#[tauri::command]
+pub fn history_undo_delete(app: AppHandle, ids: Vec<i64>) -> Result<Vec<i64>, String> {
+    let restored = app.state::<HistoryState>().with(|s| s.undo_delete(&ids))?;
+    history::emit_changed(&app, Changed::default());
+    Ok(restored)
+}
+
+/// The Undo time is over: remove the files of these soft-deleted items.
+#[tauri::command]
+pub fn history_purge(state: State<'_, HistoryState>, ids: Vec<i64>) -> Result<(), String> {
+    state.with(|s| s.purge(Some(&ids))).map(|_| ())
+}
+
+#[tauri::command]
+pub fn history_clear(app: AppHandle) -> Result<(), String> {
+    app.state::<HistoryState>().with(|s| s.clear())?;
+    history::emit_changed(&app, Changed::default());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn history_copy(app: AppHandle, id: i64) -> Result<(), String> {
+    history::copy(&app, id)
+}
+
+/// "Save as…": one item asks for a file name, several ask for a folder.
+/// Resolves with the number of files written (0 when the dialog was cancelled).
+#[tauri::command]
+pub async fn history_save_as(app: AppHandle, ids: Vec<i64>) -> Result<usize, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let saving = saving_settings(&app)?;
+    let folder = save_folder(&app, &saving);
+    match ids.as_slice() {
+        [] => Ok(0),
+        [id] => {
+            let item = app
+                .state::<HistoryState>()
+                .with(|s| s.get(*id))?
+                .ok_or("This capture is no longer in history.")?;
+            let name = history::suggested_name(&item);
+            let mut dialog = app
+                .dialog()
+                .file()
+                .set_file_name(&name)
+                .set_title("Save capture");
+            dialog = if item.kind == history::Kind::Gif {
+                dialog.add_filter("GIF animation", &["gif"])
+            } else {
+                dialog
+                    .add_filter("PNG image", &["png"])
+                    .add_filter("JPG image", &["jpg", "jpeg"])
+            };
+            if folder.is_dir() {
+                dialog = dialog.set_directory(&folder);
+            }
+            match dialog.blocking_save_file().and_then(|p| p.into_path().ok()) {
+                Some(dest) => history::save_item_to(&app, *id, &dest).map(|_| 1),
+                None => Ok(0),
+            }
+        }
+        many => {
+            let mut dialog = app.dialog().file().set_title("Save captures to folder");
+            if folder.is_dir() {
+                dialog = dialog.set_directory(&folder);
+            }
+            match dialog
+                .blocking_pick_folder()
+                .and_then(|p| p.into_path().ok())
+            {
+                Some(dest) => history::save_items_to_folder(&app, many, &dest),
+                None => Ok(0),
+            }
+        }
+    }
+}
+
+/// Show the item in Finder / Explorer (the saved copy if there is one).
+#[tauri::command]
+pub fn history_reveal(app: AppHandle, id: i64) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let path = history::reveal_target(&app, id)?;
+    app.opener()
+        .reveal_item_in_dir(&path)
+        .map_err(|e| format!("Could not show the file: {e}"))
+}
+
+/// Open a stored image in the editor window as a new capture.
+#[tauri::command]
+pub async fn history_open_in_editor(app: AppHandle, id: i64) -> Result<(), String> {
+    let (kind, image) = history::load_for_editor(&app, id)?;
+    crate::scroll::open_image(&app, image, kind)
+}
+
+/// Start a native file drag of a history item (drop it into Jira, Slack, a
+/// browser upload field). Called on mouse drag from the card; the OS drag
+/// runs on the main thread.
+#[tauri::command]
+pub fn history_start_drag(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: i64,
+) -> Result<(), String> {
+    let (file, thumb) = history::drag_files(&app, id)?;
+    let target = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let result = drag::start_drag(
+                &target,
+                drag::DragItem::Files(vec![file]),
+                drag::Image::File(thumb),
+                |_, _| {},
+                drag::Options::default(),
+            );
+            if let Err(e) = result {
+                eprintln!("[freezr] drag: {e:?}");
+            }
+        })
+        .map_err(|e| e.to_string())
 }

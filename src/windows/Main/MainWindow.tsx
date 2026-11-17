@@ -86,13 +86,13 @@ export function MainWindow() {
 
       <div
         id={`panel-${tab}`}
-        className="tabpanel"
+        className={tab === "history" ? "tabpanel tabpanel-history" : "tabpanel"}
         role="tabpanel"
         aria-labelledby={`tab-${tab}`}
         tabIndex={0}
       >
         {tab === "history" ? (
-          <HistoryTab settings={settings} />
+          <HistoryTab settings={settings} onSettingsChanged={reloadSettings} />
         ) : (
           <SettingsTab settings={settings} onSettingsChanged={reloadSettings} />
         )}

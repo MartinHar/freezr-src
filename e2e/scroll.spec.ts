@@ -3,11 +3,12 @@ import { expect, test, type Page } from "@playwright/test";
 // Scrolling capture (step 07). Viewport 1280 x 800 at device scale 2.
 // `/?view=scroll-editor` opens the editor window with a tall fixture of
 // 800 x 3000 CSS (1600 x 6000 device) pixels, one band colour every 100 device
-// rows (see e2e/harness/ipc.mock.ts). The image sits 24 px from the left and
-// 64 px from the top of the scroll view (room for the docked toolbar).
+// rows (see e2e/harness/ipc.mock.ts). At 100 % the image is centred: 240 px
+// from the left ((1280 - 800) / 2) and 64 px from the top of the scroll view
+// (room for the docked toolbar).
 
 const TALL = { width: 1600, height: 6000 };
-const LEFT = 24;
+const LEFT = 240;
 const TOP = 64;
 
 function tallColor(x: number, y: number): number[] {
@@ -74,14 +75,14 @@ test("the view scrolls and an annotation lands where it was drawn", async ({ pag
   const { left, top } = await scrollPos(page);
 
   await page.keyboard.press("x"); // redact: a solid black box
-  await drag(page, [224, 300], [324, 400]);
+  await drag(page, [440, 300], [540, 400]);
   await page.keyboard.press("ControlOrMeta+c");
   await expect.poll(() => ipcCalls(page, "copyImage")).toHaveLength(1);
   const [info] = (await ipcCalls(page, "copyImage"))[0] as [{ width: number; height: number }];
   expect(info).toMatchObject(TALL);
 
   // Centre of the drag in device pixels of the image.
-  const cx = Math.round((274 - LEFT + left) * 2);
+  const cx = Math.round((490 - LEFT + left) * 2);
   const cy = Math.round((350 - TOP + top) * 2);
   expect(await exported(page, cx, cy)).toEqual([0, 0, 0, 255]);
   // Just outside the box the image is untouched.
@@ -102,10 +103,10 @@ test("zoom keys change the zoom and drawing still maps to the right pixels", asy
 
   const editor = (await page.getByTestId("editor").boundingBox())!;
   await page.keyboard.press("x");
-  await drag(page, [300, 300], [360, 360]);
+  await drag(page, [500, 300], [560, 360]);
   await page.keyboard.press("ControlOrMeta+c");
   await expect.poll(() => ipcCalls(page, "copyImage")).toHaveLength(1);
-  const cx = Math.round(((330 - editor.x) / 0.75) * 2);
+  const cx = Math.round(((530 - editor.x) / 0.75) * 2);
   const cy = Math.round(((330 - editor.y) / 0.75) * 2);
   expect(await exported(page, cx, cy)).toEqual([0, 0, 0, 255]);
 
@@ -116,7 +117,7 @@ test("zoom keys change the zoom and drawing still maps to the right pixels", asy
 test("Esc closes the editor; with an object selected it first deselects", async ({ page }) => {
   await openScrollEditor(page);
   await page.keyboard.press("r");
-  await drag(page, [200, 200], [300, 300]); // the new rectangle is selected
+  await drag(page, [400, 200], [500, 300]); // the new rectangle is selected
   await page.keyboard.press("Escape");
   expect(await ipcCalls(page, "closeScrollEditor")).toHaveLength(0);
   await page.keyboard.press("Escape");
@@ -188,4 +189,85 @@ test("panel buttons keep their key and label inside the button", async ({ page }
       .evaluate((el) => el.scrollWidth > el.clientWidth);
     expect(cut, `button ${i} label cut off`).toBe(false);
   }
+});
+
+test("the image stays centred when zoomed out, and the toolbar tooltips open below it", async ({
+  page,
+}) => {
+  await openScrollEditor(page);
+  await page.getByRole("button", { name: "Zoom out" }).click();
+  await page.getByRole("button", { name: "Zoom out" }).click();
+  const view = (await scrollView(page).boundingBox())!;
+  const image = (await page.getByTestId("editor").boundingBox())!;
+  const leftGap = image.x - view.x;
+  const rightGap = view.x + view.width - (image.x + image.width);
+  expect(Math.abs(leftGap - rightGap)).toBeLessThan(2);
+  // At 10 % the whole image fits: centred vertically below the toolbar too.
+  await page.getByRole("button", { name: "Zoom out" }).click();
+  for (let i = 0; i < 6; i++) await page.keyboard.press("ControlOrMeta+Minus");
+  await expect(page.getByTestId("zoom-value")).toHaveText("10%");
+  await expect
+    .poll(async () => {
+      const img = (await page.getByTestId("editor").boundingBox())!;
+      return Math.round(img.y + img.height / 2);
+    })
+    .toBeGreaterThan(400);
+
+  const toolbar = page.getByRole("toolbar", { name: "Annotation tools" });
+  await expect(toolbar).toHaveAttribute("data-side", "docked");
+  const arrow = toolbar.locator("[data-tooltip]").first();
+  await arrow.hover();
+  const tipTop = await arrow.evaluate((el) => {
+    const tip = getComputedStyle(el, "::after");
+    return tip.top;
+  });
+  // Below the button (top = 100% + 6px), not above it.
+  expect(tipTop).not.toBe("auto");
+});
+
+test("in the editor window, scrolling over the Size control changes the size", async ({ page }) => {
+  await openScrollEditor(page);
+  const toolbar = page.getByRole("toolbar", { name: "Annotation tools" });
+  const size = toolbar.getByRole("button", { name: "Size", exact: true });
+  const before = Number((await size.textContent())?.match(/\d+/)?.[0]);
+  await size.hover();
+  await page.mouse.wheel(0, -100); // scroll up: bigger
+  await expect
+    .poll(async () => Number((await size.textContent())?.match(/\d+/)?.[0]))
+    .toBeGreaterThan(before);
+  // The view did not scroll.
+  expect((await scrollPos(page)).top).toBe(0);
+  // The slider in the popover can be dragged here too.
+  await size.click();
+  const slider = page.getByRole("dialog", { name: "Size" }).getByRole("slider", { name: "Size" });
+  const value = Number(await slider.inputValue());
+  const box = (await slider.boundingBox())!;
+  await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 4, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.up();
+  expect(Number(await slider.inputValue())).toBeLessThan(value);
+});
+
+test("in the editor window, the wheel resizes a just-drawn arrow, and scrolls once deselected", async ({
+  page,
+}) => {
+  await openScrollEditor(page);
+  const size = page
+    .getByRole("toolbar", { name: "Annotation tools" })
+    .getByRole("button", { name: "Size", exact: true });
+  const sizeNow = async () => Number((await size.textContent())?.match(/\d+/)?.[0]);
+  await page.keyboard.press("a");
+  await drag(page, [500, 300], [700, 400]); // the new arrow is selected
+  const before = await sizeNow();
+  await page.mouse.move(600, 500);
+  await page.mouse.wheel(0, -100); // up: bigger
+  await expect.poll(sizeNow).toBeGreaterThan(before);
+  expect((await scrollPos(page)).top).toBe(0);
+
+  await page.keyboard.press("Escape"); // deselect
+  const after = await sizeNow();
+  await page.mouse.wheel(0, 800);
+  await expect.poll(async () => (await scrollPos(page)).top).toBeGreaterThan(0);
+  expect(await sizeNow()).toBe(after);
 });

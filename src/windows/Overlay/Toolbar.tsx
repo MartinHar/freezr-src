@@ -410,15 +410,29 @@ function SizeControl({
 }) {
   const clamp = (v: number) => Math.min(range.max, Math.max(range.min, v));
   const key = `slider-${gesture}`;
+  // Scrolling over the Size button or its slider changes the size.
+  const wheel = useRef(0);
+  function onWheel(e: React.WheelEvent) {
+    wheel.current += e.deltaMode === 1 ? e.deltaY * 25 : e.deltaY;
+    const notches = Math.trunc(wheel.current / 25);
+    if (notches === 0) return;
+    wheel.current -= notches * 25;
+    const next = clamp(value - notches * range.step);
+    if (next !== value) onChange(next, `wheel-${key}`);
+  }
   return (
-    <span className="tb-popover-anchor">
+    <span className="tb-popover-anchor" onWheel={onWheel}>
       <button
         type="button"
         className="tb-button tb-size"
         aria-label="Size"
         aria-expanded={open}
         aria-haspopup="dialog"
-        data-tooltip="Size · scroll to change"
+        data-tooltip={
+          side === "docked"
+            ? "Size · scroll here, or on a selected annotation"
+            : "Size · scroll to change"
+        }
         onClick={onToggle}
       >
         {value}

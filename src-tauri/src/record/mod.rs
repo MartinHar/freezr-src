@@ -670,6 +670,11 @@ pub fn save(app: &AppHandle, folder: &Path, path: Option<PathBuf>) -> Result<Pat
         }
     };
     crate::output::write_atomic(&dest, &bytes).map_err(|e| e.to_string())?;
+    crate::history::record(
+        app,
+        crate::history::Capture::Gif { bytes },
+        Some(dest.clone()),
+    );
     finish(app, generation, display.as_ref(), "Saved", Some(&dest));
     Ok(dest)
 }
@@ -697,6 +702,7 @@ pub fn copy_file(app: &AppHandle) -> Result<(), String> {
             eprintln!("[freezr] clipboard file: {e}");
             "Freezr could not put the file on the clipboard. Try again.".to_string()
         })?;
+    crate::history::record(app, crate::history::Capture::Gif { bytes }, None);
     finish(app, generation, display.as_ref(), "GIF file copied", None);
     Ok(())
 }

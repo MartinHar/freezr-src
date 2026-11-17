@@ -304,3 +304,20 @@ test("popovers stay fully on screen when the toolbar is near the bottom", async 
     await page.keyboard.press("Escape");
   }
 });
+
+test("the size slider can be dragged, and scrolling over it changes the size", async ({ page }) => {
+  await openEditor(page);
+  await toolbar(page).getByRole("button", { name: "Size", exact: true }).click();
+  const slider = page.getByRole("dialog", { name: "Size" }).getByRole("slider", { name: "Size" });
+  const before = Number(await slider.inputValue());
+  const box = (await slider.boundingBox())!;
+  await page.mouse.move(box.x + 4, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.up();
+  const dragged = Number(await slider.inputValue());
+  expect(dragged).toBeGreaterThan(before);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 100); // scroll down: smaller
+  await expect.poll(async () => Number(await slider.inputValue())).toBeLessThan(dragged);
+});

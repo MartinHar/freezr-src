@@ -25,3 +25,19 @@ export function fitZoom(imageCssWidth: number, viewportWidth: number): number {
 export function clampZoom(zoom: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 }
+
+/**
+ * Where the zoomed image sits in the scroll view: centred when it is smaller
+ * than the window, else at the margins (the toolbar keeps `TOP_GAP` free).
+ */
+export function contentOffset(
+  width: number,
+  height: number,
+  viewWidth: number,
+  viewHeight: number,
+): { left: number; top: number } {
+  return {
+    left: Math.max(SIDE_GAP, (viewWidth - width) / 2),
+    top: TOP_GAP + Math.max(0, (viewHeight - TOP_GAP - SIDE_GAP - height) / 2),
+  };
+}

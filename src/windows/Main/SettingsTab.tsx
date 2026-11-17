@@ -1,15 +1,9 @@
 import { useState } from "react";
 import { setSettings, type Settings } from "../../lib/ipc";
+import { HistorySettings } from "./HistorySettings";
 import { RecordingSettings } from "./RecordingSettings";
 import { SavingSettings } from "./SavingSettings";
 import { ShortcutSettings } from "./ShortcutSettings";
-
-// The remaining groups get their controls step by step (History in 09,
-// the rest of Advanced in 10).
-
-const GROUPS: { title: string; description: string }[] = [
-  { title: "History", description: "How long Freezr keeps your recent captures." },
-];
 
 interface Props {
   settings: Settings | null;
@@ -35,16 +29,11 @@ export function SettingsTab({ settings, onSettingsChanged }: Props) {
         <p className="muted">Frame rate and limits for GIF recordings.</p>
         {settings && <RecordingSettings settings={settings} onChanged={onSettingsChanged} />}
       </section>
-      {GROUPS.map((group) => (
-        <section
-          key={group.title}
-          className="settings-group"
-          aria-labelledby={`group-${group.title}`}
-        >
-          <h2 id={`group-${group.title}`}>{group.title}</h2>
-          <p className="muted">{group.description}</p>
-        </section>
-      ))}
+      <section className="settings-group" aria-labelledby="group-History">
+        <h2 id="group-History">History</h2>
+        <p className="muted">How long Freezr keeps your recent captures.</p>
+        {settings && <HistorySettings settings={settings} onChanged={onSettingsChanged} />}
+      </section>
       <section className="settings-group" aria-labelledby="group-Advanced">
         <h2 id="group-Advanced">Advanced</h2>
         <p className="muted">Dock icon and diagnostic options.</p>

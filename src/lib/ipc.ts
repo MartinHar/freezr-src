@@ -460,3 +460,110 @@ export function copyRecordingFile(): Promise<void> {
 export function onRecordHotkey(handler: () => void): Promise<UnlistenFn> {
   return listen<null>("record-hotkey", () => handler());
 }
+
+// ---------------------------------------------------------------------------
+// History (step 09)
+
+export type HistoryKind = "image" | "scroll" | "gif";
+
+export interface HistoryItem {
+  id: number;
+  /** Unix time in milliseconds. */
+  createdAt: number;
+  kind: HistoryKind;
+  width: number;
+  height: number;
+  fileSize: number;
+  /** Relative to the history folder; load it with `historyUrl`. */
+  historyPath: string;
+  /** Where the user saved it, if they did. */
+  savedPath: string | null;
+  /** Relative to the history folder; load it with `historyUrl`. */
+  thumbPath: string;
+}
+
+export interface HistoryQuery {
+  /** `null` lists every kind ("All"). */
+  kind: HistoryKind | null;
+  /** Date / time words; empty matches everything. */
+  query: string;
+  offset: number;
+  limit: number;
+}
+
+export interface HistoryPage {
+  items: HistoryItem[];
+  total: number;
+}
+
+export interface HistoryUsage {
+  bytes: number;
+  count: number;
+}
+
+/** Sent with `history-changed`. */
+export interface HistoryChanged {
+  added?: number;
+  removed?: number[];
+}
+
+/** URL of a history file or thumbnail (served by Rust, never base64). */
+export function historyUrl(relativePath: string, userAgent: string = navigator.userAgent): string {
+  const base = /Windows/i.test(userAgent) ? "http://freezr.localhost" : "freezr://localhost";
+  const path = relativePath.split("/").map(encodeURIComponent).join("/");
+  return `${base}/history/${path}`;
+}
+
+export function historyList(query: HistoryQuery): Promise<HistoryPage> {
+  return invoke<HistoryPage>("history_list", { query });
+}
+
+export function historyUsage(): Promise<HistoryUsage> {
+  return invoke<HistoryUsage>("history_usage");
+}
+
+/** Hide items at once. Resolves with the ids that were hidden. */
+export function historyDelete(ids: number[]): Promise<number[]> {
+  return invoke<number[]>("history_delete", { ids });
+}
+
+export function historyUndoDelete(ids: number[]): Promise<number[]> {
+  return invoke<number[]>("history_undo_delete", { ids });
+}
+
+/** The Undo time is over: remove the files. */
+export function historyPurge(ids: number[]): Promise<void> {
+  return invoke<void>("history_purge", { ids });
+}
+
+export function historyClear(): Promise<void> {
+  return invoke<void>("history_clear");
+}
+
+/** Images go on the clipboard as image data, GIFs as a file. */
+export function historyCopy(id: number): Promise<void> {
+  return invoke<void>("history_copy", { id });
+}
+
+/** One item: file dialog; several: folder dialog. Resolves with the number saved (0 = cancelled). */
+export function historySaveAs(ids: number[]): Promise<number> {
+  return invoke<number>("history_save_as", { ids });
+}
+
+export function historyReveal(id: number): Promise<void> {
+  return invoke<void>("history_reveal", { id });
+}
+
+/** Open the image in the editor window as a new capture. */
+export function historyOpenInEditor(id: number): Promise<void> {
+  return invoke<void>("history_open_in_editor", { id });
+}
+
+/** Start a native file drag of the item (call on mouse drag). */
+export function historyStartDrag(id: number): Promise<void> {
+  return invoke<void>("history_start_drag", { id });
+}
+
+export function onHistoryChanged(handler: (change: HistoryChanged) => void): Promise<UnlistenFn> {
+  return listen<HistoryChanged>("history-changed", (event) => handler(event.payload));
+}

@@ -33,6 +33,10 @@ async function getSettingsValue(): Promise<Settings> {
 vi.mock("../../lib/ipc", () => ({
   getSettings: vi.fn(getSettingsValue),
   getHotkeys: vi.fn(async () => []),
+  historyList: vi.fn(async () => ({ items: [], total: 0 })),
+  historyUsage: vi.fn(async () => ({ bytes: 0, count: 0 })),
+  onHistoryChanged: vi.fn(async () => () => {}),
+  historyUrl: (p: string) => `freezr://localhost/history/${p}`,
   registerHotkey: vi.fn(),
   pauseHotkeys: vi.fn(async () => {}),
   defaultSaveFolder: vi.fn(async () => "/Users/me/Pictures/Freezr"),

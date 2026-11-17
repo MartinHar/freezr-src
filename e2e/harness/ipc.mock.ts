@@ -3,6 +3,9 @@
 // every call in `window.__ipc` so Playwright can assert on them.
 import type {
   FrameMeta,
+  HistoryItem,
+  HistoryQuery,
+  MainTab,
   OverlayTimings,
   RawImage,
   Settings,
@@ -123,7 +126,10 @@ const settings: Settings = {
     openHistory: "Alt+Shift+H",
   },
   saving: { directory: null, format: "png", jpgQuality: 90, alsoCopy: false, standardSize: false },
-  history: { enabled: true, retention: "days30" },
+  history: {
+    enabled: new URLSearchParams(location.search).get("fixture") !== "off",
+    retention: "days30",
+  },
   recording: { fps: 12, maxSeconds: 60, maxWidth: 1280 },
   annotation: { tools: {}, includeRulersInExport: true },
   advanced: { showDockIcon: false, debugLatencyOverlay: false },
@@ -136,6 +142,7 @@ export async function getSettings(): Promise<Settings> {
 
 export async function setSettings(patch: SettingsPatch): Promise<Settings> {
   record("setSettings", patch);
+  if (patch.history) Object.assign(settings.history, patch.history);
   return structuredClone(settings);
 }
 
@@ -321,4 +328,215 @@ export async function saveRecording(saveAs: boolean) {
 
 export async function copyRecordingFile() {
   record("copyRecordingFile");
+}
+
+// --- Main window: History and Settings (step 09; `/?view=history`) -----------
+// `&fixture=empty` starts with no items, `&fixture=off` with history turned off.
+// Item times are relative to `Date.now()` (tests fix the clock at noon).
+
+export async function getHotkeys() {
+  record("getHotkeys");
+  return [];
+}
+
+export async function registerHotkey(...args: unknown[]) {
+  record("registerHotkey", ...args);
+  return [];
+}
+
+export async function pauseHotkeys(...args: unknown[]) {
+  record("pauseHotkeys", ...args);
+}
+
+export async function defaultSaveFolder() {
+  return "/Users/test/Pictures/Freezr";
+}
+
+export async function pickFolder() {
+  return null;
+}
+
+export async function onNavigate(handler: (tab: MainTab) => void) {
+  const h: Handler = (p) => handler(p as MainTab);
+  handlers.set("navigate", h);
+  return () => {};
+}
+
+export async function onCaptureError(handler: (message: string) => void) {
+  const h: Handler = (p) => handler(p as string);
+  handlers.set("capture-error", h);
+  return () => {};
+}
+
+const COLORS = ["#d94f3d", "#3d7dd9", "#3db36b", "#d9a43d", "#8e3dd9", "#3dc4d9", "#d93d9b"];
+const HOUR = 3_600_000;
+
+/** id, hours before now, kind, size. Noon "now": 3 today, 2 yesterday, 2 on day -3. */
+const FIXTURE: [number, number, HistoryItem["kind"], number, number][] = [
+  [7, 1, "image", 1280, 720],
+  [6, 2.75, "gif", 800, 600],
+  [5, 3, "image", 640, 480],
+  [4, 14, "scroll", 1200, 4000],
+  [3, 26, "image", 1920, 1080],
+  [2, 72, "image", 1440, 900],
+  [1, 75, "gif", 400, 300],
+];
+
+interface MockItem extends HistoryItem {
+  deleted: boolean;
+}
+
+const fixtureName = new URLSearchParams(location.search).get("fixture");
+const history: MockItem[] =
+  fixtureName === "empty"
+    ? []
+    : FIXTURE.map(([id, hours, kind, w, h]) => ({
+        id,
+        createdAt: Date.now() - hours * HOUR,
+        kind,
+        width: w,
+        height: h,
+        fileSize: w * h,
+        historyPath: `files/${id}.${kind === "gif" ? "gif" : "png"}`,
+        savedPath: null,
+        thumbPath: `thumbs/${id}.jpg`,
+        deleted: false,
+      }));
+
+const images = new Map<string, string>();
+function imageFor(id: number, w: number, h: number): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = COLORS[id % COLORS.length];
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `${Math.round(h / 3)}px sans-serif`;
+  ctx.fillText(String(id), w / 3, (h * 2) / 3);
+  return canvas.toDataURL("image/png");
+}
+
+export function historyUrl(path: string): string {
+  let url = images.get(path);
+  if (!url) {
+    const id = Number(path.match(/(\d+)\./)?.[1] ?? 0);
+    const item = history.find((i) => i.id === id);
+    const thumb = path.startsWith("thumbs/");
+    const w = thumb ? 320 : Math.min(item?.width ?? 320, 1600);
+    const h = Math.round((w * (item?.height ?? 200)) / (item?.width ?? 320));
+    url = imageFor(id, w, Math.min(h, thumb ? 640 : 4000));
+    images.set(path, url);
+  }
+  return url;
+}
+
+/** Same idea as Rust's search text: date and time words of the local time. */
+function searchText(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const month = d.toLocaleString("en-GB", { month: "short" });
+  return `${d.getDate()} ${month} ${d.getFullYear()} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`.toLowerCase();
+}
+
+function visible(): MockItem[] {
+  return history.filter((i) => !i.deleted).sort((a, b) => b.createdAt - a.createdAt);
+}
+
+function strip(i: MockItem): HistoryItem {
+  const { deleted: _deleted, ...item } = i;
+  return item;
+}
+
+export async function historyList(q: HistoryQuery) {
+  record("historyList", q);
+  const words = q.query.toLowerCase().split(/\s+/).filter(Boolean);
+  const all = visible().filter(
+    (i) =>
+      (q.kind === null || i.kind === q.kind) &&
+      words.every((w) => searchText(i.createdAt).includes(w)),
+  );
+  return { items: all.slice(q.offset, q.offset + q.limit).map(strip), total: all.length };
+}
+
+export async function historyUsage() {
+  record("historyUsage");
+  const items = visible();
+  return { bytes: items.reduce((n, i) => n + i.fileSize, 0), count: items.length };
+}
+
+function changed(payload: unknown) {
+  setTimeout(() => handlers.get("history-changed")?.(payload), 0);
+}
+
+export async function onHistoryChanged(handler: (payload: unknown) => void) {
+  // Main window: HistoryTab and HistorySettings both listen.
+  const key = `history-changed`;
+  const previous = handlers.get(key);
+  const h: Handler = (p) => {
+    previous?.(p);
+    handler(p);
+  };
+  handlers.set(key, h);
+  return () => {};
+}
+
+export async function historyDelete(ids: number[]) {
+  record("historyDelete", ids);
+  const done = history.filter((i) => ids.includes(i.id) && !i.deleted);
+  for (const i of done) i.deleted = true;
+  changed({ removed: done.map((i) => i.id) });
+  return done.map((i) => i.id);
+}
+
+export async function historyUndoDelete(ids: number[]) {
+  record("historyUndoDelete", ids);
+  const done = history.filter((i) => ids.includes(i.id) && i.deleted);
+  for (const i of done) i.deleted = false;
+  changed({});
+  return done.map((i) => i.id);
+}
+
+export async function historyPurge(ids: number[]) {
+  record("historyPurge", ids);
+  for (const id of ids) {
+    const at = history.findIndex((i) => i.id === id && i.deleted);
+    if (at >= 0) history.splice(at, 1);
+  }
+}
+
+export async function historyClear() {
+  record("historyClear");
+  history.splice(0, history.length);
+  changed({});
+}
+
+async function historyCall(name: string, ...args: unknown[]) {
+  record(name, ...args);
+  const failure = window.__ipc.failNext[name];
+  if (failure) {
+    delete window.__ipc.failNext[name];
+    throw failure;
+  }
+}
+
+export async function historyCopy(id: number) {
+  await historyCall("historyCopy", id);
+}
+
+export async function historySaveAs(ids: number[]) {
+  await historyCall("historySaveAs", ids);
+  return ids.length;
+}
+
+export async function historyReveal(id: number) {
+  await historyCall("historyReveal", id);
+}
+
+export async function historyOpenInEditor(id: number) {
+  await historyCall("historyOpenInEditor", id);
+}
+
+export async function historyStartDrag(id: number) {
+  await historyCall("historyStartDrag", id);
 }

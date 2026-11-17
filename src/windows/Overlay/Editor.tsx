@@ -84,7 +84,8 @@ interface Props {
   /**
    * Document mode (scrolling capture window): the editor sits inside a
    * scrolled, zoomed view; the toolbar is docked at the top of the window and
-   * the plain mouse wheel scrolls (Alt + wheel changes the size).
+   * the plain mouse wheel scrolls, except while an annotation is selected
+   * (or with Alt held), when it changes the size.
    */
   docked?: boolean;
   /** CSS zoom of the document view (document mode). */
@@ -271,12 +272,15 @@ export function Editor({
 
   // Scroll changes the size (width or font size). One scroll gesture = one undo step.
   const wheel = useRef({ acc: 0, key: "", last: 0, n: 0 });
-  function onWheel(e: React.WheelEvent) {
-    // Document view: the wheel scrolls (and Ctrl/⌘ + wheel zooms); Alt + wheel resizes.
-    if (docked && (!e.altKey || e.ctrlKey || e.metaKey)) return;
+  /** Returns true when the wheel changed the size (the caller then stops scrolling). */
+  function onWheel(e: Pick<WheelEvent, "deltaY" | "deltaMode" | "altKey" | "ctrlKey" | "metaKey">) {
+    // Document view: Ctrl/⌘ + wheel zooms. The wheel resizes while an
+    // annotation is selected (e.g. right after drawing it) or with Alt held;
+    // otherwise it scrolls the (possibly tall) image.
+    if (docked && (e.ctrlKey || e.metaKey || (!e.altKey && !selected))) return false;
     const range = sizeRange(tool);
     const prop = sizeProp(tool);
-    if (!range || !prop) return;
+    if (!range || !prop) return false;
     const w = wheel.current;
     const now = performance.now();
     if (now - w.last > 700) {
@@ -288,14 +292,31 @@ export function Editor({
     // Mouse wheels send ~100 per notch, trackpads many small deltas.
     w.acc += e.deltaMode === 1 ? e.deltaY * 25 : e.deltaY;
     const notches = Math.trunc(w.acc / 25);
-    if (notches === 0) return;
+    if (notches === 0) return true;
     w.acc -= notches * 25;
     const current = sizeOf(tool, shownStyle) ?? range.min;
     const next = stepSize(tool, current, -notches);
-    if (next === current) return;
+    if (next === current) return true;
     changeStyle({ [prop]: next }, w.key);
     services.toast(`${toolInfo(tool).label} size: ${next} ${range.unit}`);
+    return true;
   }
+
+  // Document view: React wheel listeners are passive, so use a native one
+  // that can stop the scroll view from scrolling while the size changes.
+  const wheelHandler = useRef(onWheel);
+  useEffect(() => {
+    wheelHandler.current = onWheel;
+  });
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!docked || !el) return;
+    const listener = (e: WheelEvent) => {
+      if (wheelHandler.current(e)) e.preventDefault();
+    };
+    el.addEventListener("wheel", listener, { passive: false });
+    return () => el.removeEventListener("wheel", listener);
+  }, [docked]);
 
   function chooseTool(next: Tool) {
     commitText();
@@ -664,7 +685,8 @@ export function Editor({
     ? {
         x: Math.max(8, Math.round((viewport.width - toolbarSize.width) / 2)),
         y: 8,
-        side: "below",
+        // Docked at the top of the window: tooltips open below the toolbar.
+        side: "docked",
       }
     : placeToolbar(cssSel, toolbarSize, viewport);
   const cursorStyle =
@@ -691,11 +713,14 @@ export function Editor({
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
       onDoubleClick={onDoubleClick}
-      onWheel={onWheel}
+      onWheel={docked ? undefined : (e) => void onWheel(e)}
       // A mouse-down on the surface must not move focus: that would blur (and
       // end) a text field that was just placed. Inside the text field it may.
+      // Sliders need the default mouse-down to be dragged.
       onMouseDown={(e) => {
-        if (e.target !== textRef.current) e.preventDefault();
+        const target = e.target as Element;
+        if (target === textRef.current || target.closest?.('input[type="range"]')) return;
+        e.preventDefault();
       }}
     >
       <canvas

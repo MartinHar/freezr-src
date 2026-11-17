@@ -15,7 +15,7 @@ import {
 import { detectPlatform } from "../../lib/shortcut";
 import { Editor } from "../Overlay/Editor";
 import { OverlayContext, type OverlayServices } from "../Overlay/context";
-import { SIDE_GAP, TOP_GAP, clampZoom, fitZoom, stepZoom } from "./zoom";
+import { SIDE_GAP, TOP_GAP, clampZoom, contentOffset, fitZoom, stepZoom } from "./zoom";
 
 async function loadImage(meta: StitchedMeta): Promise<HTMLCanvasElement> {
   const response = await fetch(scrollUrl("result", meta.version));
@@ -47,6 +47,8 @@ export function ScrollEditorWindow() {
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const zoomRef = useRef(1);
+  /** Image size in CSS pixels at 100 %, for zoom maths. */
+  const cssSize = useRef({ width: 1, height: 1 });
   useEffect(() => {
     zoomRef.current = zoom;
   }, [zoom]);
@@ -83,11 +85,12 @@ export function ScrollEditorWindow() {
       .catch((err) => console.error("Could not load settings", err));
     (async () => {
       const m = await getStitchedImage();
-      if (!m) throw new Error("The scrolling capture is no longer available.");
+      if (!m) throw new Error("This capture is no longer available.");
       const canvas = await loadImage(m);
       await releaseStitchedImage(m.version).catch(() => {});
       const initial = fitZoom(m.width / m.scaleFactor, window.innerWidth);
       zoomRef.current = initial;
+      cssSize.current = { width: m.width / m.scaleFactor, height: m.height / m.scaleFactor };
       setZoom(initial);
       setSource(canvas);
       setMeta(m);
@@ -102,6 +105,19 @@ export function ScrollEditorWindow() {
     const host = imageHost.current;
     if (host && source && meta) host.replaceChildren(source);
   }, [source, meta]);
+
+  // Inner size of the scroll view (without scrollbars), for centring the image.
+  const [view, setView] = useState({ width: window.innerWidth, height: window.innerHeight });
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const measure = () => setView({ width: el.clientWidth, height: el.clientHeight });
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [meta]);
 
   useEffect(() => {
     const onResize = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
@@ -146,11 +162,16 @@ export function ScrollEditorWindow() {
     const r = el.getBoundingClientRect();
     const ax = (clientX ?? r.left + r.width / 2) - r.left;
     const ay = (clientY ?? r.top + r.height / 2) - r.top;
-    const cx = (el.scrollLeft + ax - SIDE_GAP) / current;
-    const cy = (el.scrollTop + ay - TOP_GAP) / current;
+    const size = cssSize.current;
+    const offset = (z: number) =>
+      contentOffset(size.width * z, size.height * z, el.clientWidth, el.clientHeight);
+    const before = offset(current);
+    const after = offset(next);
+    const cx = (el.scrollLeft + ax - before.left) / current;
+    const cy = (el.scrollTop + ay - before.top) / current;
     requestAnimationFrame(() => {
-      el.scrollLeft = cx * next + SIDE_GAP - ax;
-      el.scrollTop = cy * next + TOP_GAP - ay;
+      el.scrollLeft = cx * next + after.left - ax;
+      el.scrollTop = cy * next + after.top - ay;
     });
   }, []);
 
@@ -216,6 +237,7 @@ export function ScrollEditorWindow() {
   const cssW = meta.width / meta.scaleFactor;
   const cssH = meta.height / meta.scaleFactor;
   const mod = detectPlatform() === "mac" ? "⌘" : "Ctrl+";
+  const offset = contentOffset(cssW * zoom, cssH * zoom, view.width, view.height);
 
   return (
     <OverlayContext.Provider value={services}>
@@ -224,15 +246,15 @@ export function ScrollEditorWindow() {
           <div
             className="se-sizer"
             style={{
-              width: cssW * zoom + 2 * SIDE_GAP,
-              height: cssH * zoom + TOP_GAP + SIDE_GAP,
+              width: Math.max(view.width, cssW * zoom + 2 * SIDE_GAP),
+              height: Math.max(view.height, cssH * zoom + TOP_GAP + SIDE_GAP),
             }}
           >
             <div
               className="se-content"
               style={{
-                left: SIDE_GAP,
-                top: TOP_GAP,
+                left: offset.left,
+                top: offset.top,
                 width: cssW,
                 height: cssH,
                 transform: `scale(${zoom})`,

@@ -32,6 +32,8 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 tauri-plugin-dialog = "2.8.4"
 gif = "0.14.2"
 color_quant = "1.1"
+rusqlite = { version = "0.43.0", features = ["bundled", "functions"] }
+drag = "2.1.1"
 
 
 # Encoding a Retina screenshot in an unoptimised debug build takes seconds;

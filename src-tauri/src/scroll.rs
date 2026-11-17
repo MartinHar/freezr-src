@@ -106,6 +106,9 @@ struct Inner {
     generation: u64,
     preview: Option<(u64, Vec<u8>)>,
     result: Option<(StitchedMeta, Vec<u8>)>,
+    /// What the editor window holds: a scrolling capture, or an image
+    /// opened from history (recorded in history with this kind).
+    editor_kind: Option<crate::history::Kind>,
 }
 
 #[derive(Default)]
@@ -520,11 +523,12 @@ pub fn finish(app: &AppHandle) {
             scale_factor: active.display.scale_factor,
         };
         inner.result = Some((meta.clone(), st.into_rgba()));
+        inner.editor_kind = Some(crate::history::Kind::Scroll);
         (meta, active.display)
     };
     end_mode(app);
     let app = app.clone();
-    std::thread::spawn(move || open_editor(&app, &meta.0, &meta.1));
+    std::thread::spawn(move || open_editor(&app, &meta.0, &meta.1, EDITOR_TITLE_SCROLL));
 }
 
 /// Esc: leave the mode and drop everything.
@@ -605,7 +609,55 @@ pub fn editor_closed(app: &AppHandle) {
     app.state::<ScrollState>().lock().result = None;
 }
 
-fn open_editor(app: &AppHandle, meta: &StitchedMeta, display: &DisplayInfo) {
+const EDITOR_TITLE_SCROLL: &str = "Scrolling capture — Freezr";
+const EDITOR_TITLE_HISTORY: &str = "Edit capture — Freezr";
+
+/// Kind of the image in the editor window, for history.
+pub fn editor_kind(app: &AppHandle) -> crate::history::Kind {
+    app.state::<ScrollState>()
+        .lock()
+        .editor_kind
+        .unwrap_or(crate::history::Kind::Scroll)
+}
+
+/// History → "Open in editor": show a stored image in the editor window as a
+/// new capture (earlier annotations are baked in). Fails while a scrolling
+/// capture is running.
+pub fn open_image(
+    app: &AppHandle,
+    image: crate::output::RgbaImage,
+    kind: crate::history::Kind,
+) -> Result<(), String> {
+    let displays = crate::overlay::known_displays(app);
+    let display = crate::overlay::platform::display_under_cursor(&displays)
+        .and_then(|id| displays.iter().find(|d| d.id == id))
+        .or(displays.first())
+        .cloned()
+        .ok_or("Freezr could not find a display to open the editor on.")?;
+    let meta = {
+        let state = app.state::<ScrollState>();
+        let mut inner = state.lock();
+        if inner.active.is_some() {
+            return Err("Finish the scrolling capture first.".into());
+        }
+        inner.generation += 1;
+        let meta = StitchedMeta {
+            version: inner.generation,
+            display_id: display.id,
+            width: image.width,
+            height: image.height,
+            scale_factor: display.scale_factor,
+        };
+        inner.result = Some((meta.clone(), image.data));
+        inner.editor_kind = Some(kind);
+        meta
+    };
+    let app = app.clone();
+    std::thread::spawn(move || open_editor(&app, &meta, &display, EDITOR_TITLE_HISTORY));
+    Ok(())
+}
+
+fn open_editor(app: &AppHandle, meta: &StitchedMeta, display: &DisplayInfo, title: &str) {
     if let Some(old) = app.get_webview_window(EDITOR_WINDOW) {
         let _ = old.destroy();
     }
@@ -617,7 +669,7 @@ fn open_editor(app: &AppHandle, meta: &StitchedMeta, display: &DisplayInfo) {
     let x = d.x + (d.width - width) / 2.0;
     let y = d.y + (d.height - height) / 2.0;
     let built = WebviewWindowBuilder::new(app, EDITOR_WINDOW, WebviewUrl::App("index.html".into()))
-        .title("Scrolling capture — Freezr")
+        .title(title)
         .inner_size(width, height)
         .min_inner_size(640.0, 400.0)
         .position(x, y)
@@ -638,7 +690,7 @@ fn open_editor(app: &AppHandle, meta: &StitchedMeta, display: &DisplayInfo) {
             let _ = app.emit_to(
                 crate::MAIN_WINDOW,
                 "capture-error",
-                "Freezr could not open the scrolling capture. Try again.",
+                "Freezr could not open the editor. Try again.",
             );
         }
     }
