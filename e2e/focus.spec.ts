@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./support/fixtures";
 
 // Step 10.7: complete Tab order and a visible focus ring.
 // WebKit only moves Tab through buttons with Alt+Tab unless "full keyboard
@@ -32,17 +33,11 @@ async function focusRingWidth(page: Page): Promise<number> {
 
 test("overlay toolbar: Tab reaches every tool, then Copy and Save, with a focus ring", async ({
   page,
+  overlay,
+  toolbar,
 }) => {
-  await page.goto("/");
-  await expect(page.getByTestId("selection-layer")).toBeVisible();
-  await page.mouse.move(100, 100);
-  await page.mouse.down();
-  await page.mouse.move(700, 500, { steps: 5 });
-  await page.mouse.up();
-  await expect(page.getByTestId("editor")).toBeVisible();
-
-  const toolbar = page.getByRole("toolbar", { name: "Annotation tools" });
-  const count = await toolbar.getByRole("button").count();
+  await overlay.openEditor();
+  const count = await toolbar.root.getByRole("button").count();
   const names = await walk(page, count + 2);
   // Left to right as on screen: tools, More, options, then the primary actions.
   expect(names.slice(0, 7)).toEqual([
@@ -59,9 +54,12 @@ test("overlay toolbar: Tab reaches every tool, then Copy and Save, with a focus 
   expect(await focusRingWidth(page)).toBeGreaterThanOrEqual(2);
 });
 
-test("main window: Tab goes top bar → content, every stop shows a focus ring", async ({ page }) => {
-  await page.goto("/?view=history");
-  await expect(page.locator(".hcard").first()).toBeVisible();
+test("main window: Tab goes top bar → content, every stop shows a focus ring", async ({
+  page,
+  history,
+}) => {
+  await history.open();
+  await expect(history.cards.first()).toBeVisible();
   const names = await walk(page, 8);
   expect(names[0]).toBe("History");
   expect(names).toContain("Keyboard shortcuts");
@@ -75,12 +73,11 @@ test("main window: Tab goes top bar → content, every stop shows a focus ring",
   }
 });
 
-test("keyboard only: capture → arrow → step → move → copy", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByTestId("selection-layer")).toBeVisible();
+test("keyboard only: capture → arrow → step → move → copy", async ({ page, overlay, ipc }) => {
+  await overlay.open();
   await page.keyboard.press("ControlOrMeta+a"); // whole screen
-  await expect(page.getByTestId("editor")).toBeVisible();
-  const annotations = page.getByTestId("annotations");
+  await expect(overlay.editor).toBeVisible();
+  const annotations = overlay.annotations;
 
   await page.keyboard.press("a");
   await page.keyboard.press("Enter"); // arrow in the middle, selected
@@ -95,25 +92,20 @@ test("keyboard only: capture → arrow → step → move → copy", async ({ pag
   await expect(annotations).toHaveAttribute("data-types", "arrow,step,step");
 
   await page.keyboard.press("ControlOrMeta+c");
-  await expect
-    .poll(() =>
-      page.evaluate(() => window.__ipc.calls.filter((c) => c.name === "copyImage").length),
-    )
-    .toBe(1);
+  await expect.poll(() => ipc.count("copyImage")).toBe(1);
 });
 
 test("Enter on a focused toolbar button presses the button, it does not place", async ({
   page,
+  overlay,
+  toolbar,
 }) => {
-  await page.goto("/");
-  await expect(page.getByTestId("selection-layer")).toBeVisible();
+  await overlay.open();
   await page.keyboard.press("ControlOrMeta+a");
-  await expect(page.getByTestId("editor")).toBeVisible();
-  const rect = page
-    .getByRole("toolbar", { name: "Annotation tools" })
-    .getByRole("button", { name: "Rectangle", exact: true });
+  await expect(overlay.editor).toBeVisible();
+  const rect = toolbar.button("Rectangle");
   await rect.focus();
   await page.keyboard.press("Enter");
   await expect(rect).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("annotations")).toHaveAttribute("data-count", "0");
+  await expect(overlay.annotations).toHaveAttribute("data-count", "0");
 });

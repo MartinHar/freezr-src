@@ -110,7 +110,10 @@ impl fmt::Display for OutputError {
                 f,
                 "Freezr could not copy the image to the clipboard. Try again, or save it instead."
             ),
-            Self::BadImage(detail) => write!(f, "The image could not be prepared ({detail}). Take the capture again."),
+            Self::BadImage(detail) => write!(
+                f,
+                "The image could not be prepared ({detail}). Take the capture again."
+            ),
             Self::Other(detail) => write!(
                 f,
                 "Freezr could not save the screenshot. Try again, or choose another folder in Settings → Saving. ({detail})"

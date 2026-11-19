@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, SETTINGS_SECTIONS, test } from "./support/fixtures";
 
 // Step 10.8: hit areas of at least 32 × 32 px (SPEC §4a rule 9) on every
 // visible control. Links inside a sentence are exempt (WCAG 2.5.8 "inline").
@@ -30,40 +31,40 @@ async function smallTargets(page: Page): Promise<string[]> {
   });
 }
 
-test("overlay toolbar and its popovers: every target is at least 32 × 32", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByTestId("selection-layer")).toBeVisible();
-  await page.mouse.move(100, 100);
-  await page.mouse.down();
-  await page.mouse.move(700, 500, { steps: 5 });
-  await page.mouse.up();
-  await expect(page.getByTestId("editor")).toBeVisible();
+test("overlay toolbar and its popovers: every target is at least 32 × 32", async ({
+  page,
+  overlay,
+  toolbar,
+}) => {
+  await overlay.openEditor();
   expect(await smallTargets(page)).toEqual([]);
 
-  const toolbar = page.getByRole("toolbar", { name: "Annotation tools" });
-  await toolbar.getByRole("button", { name: "Color", exact: true }).click();
+  await toolbar.color.click();
   expect(await smallTargets(page)).toEqual([]);
   await page.keyboard.press("Escape");
-  await toolbar.getByRole("button", { name: /^Size \d/ }).click();
+  await toolbar.size.click();
   expect(await smallTargets(page)).toEqual([]);
   await page.keyboard.press("Escape");
-  await toolbar.getByRole("button", { name: "More tools" }).click();
+  await toolbar.more.click();
   expect(await smallTargets(page)).toEqual([]);
   await page.keyboard.press("Escape");
-  await toolbar.getByRole("button", { name: "More save options" }).click();
+  await toolbar.button("More save options").click();
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("History and every Settings section: every target is at least 32 × 32", async ({ page }) => {
-  await page.goto("/?view=history");
-  await expect(page.locator(".hcard").first()).toBeVisible();
-  await page.locator(".hcard").first().hover();
+test("History and every Settings section: every target is at least 32 × 32", async ({
+  page,
+  history,
+  settings,
+}) => {
+  await history.open();
+  await expect(history.cards.first()).toBeVisible();
+  await history.cards.first().hover();
   expect(await smallTargets(page)).toEqual([]);
 
-  await page.getByRole("tab", { name: "Settings" }).click();
-  const sections = page.getByRole("tablist", { name: "Settings sections" });
-  for (const name of ["Shortcuts", "Saving", "Recording", "History", "Advanced"]) {
-    await sections.getByRole("tab", { name }).click();
+  await settings.open();
+  for (const name of SETTINGS_SECTIONS) {
+    await settings.section(name);
     expect(await smallTargets(page), name).toEqual([]);
   }
 });
@@ -80,34 +81,39 @@ async function seriousViolations(page: Page, include?: string): Promise<string[]
 }
 
 for (const scheme of ["light", "dark"] as const) {
-  test(`axe (${scheme}): History and every Settings section`, async ({ page }) => {
+  test(`axe (${scheme}): History and every Settings section`, async ({
+    page,
+    history,
+    settings,
+  }) => {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.goto("/?view=history");
-    await expect(page.locator(".hcard").first()).toBeVisible();
+    await history.open();
+    await expect(history.cards.first()).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
 
-    await page.getByRole("tab", { name: "Settings" }).click();
-    const sections = page.getByRole("tablist", { name: "Settings sections" });
-    for (const name of ["Shortcuts", "Saving", "Recording", "History", "Advanced"]) {
-      await sections.getByRole("tab", { name }).click();
+    await settings.open();
+    for (const name of SETTINGS_SECTIONS) {
+      await settings.section(name);
       expect(await seriousViolations(page), name).toEqual([]);
     }
   });
 }
 
-test("axe: editor toolbar", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByTestId("selection-layer")).toBeVisible();
+test("axe: editor toolbar", async ({ page, overlay }) => {
+  await overlay.open();
   await page.keyboard.press("ControlOrMeta+a");
-  await expect(page.getByTestId("editor")).toBeVisible();
+  await expect(overlay.editor).toBeVisible();
   expect(await seriousViolations(page, '[role="toolbar"]')).toEqual([]);
 });
 
-test("every toolbar button has a tooltip and an accessible name", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByTestId("selection-layer")).toBeVisible();
+test("every toolbar button has a tooltip and an accessible name", async ({
+  page,
+  overlay,
+  toolbar,
+}) => {
+  await overlay.open();
   await page.keyboard.press("ControlOrMeta+a");
-  const buttons = page.getByRole("toolbar", { name: "Annotation tools" }).getByRole("button");
+  const buttons = toolbar.root.getByRole("button");
   const count = await buttons.count();
   expect(count).toBeGreaterThan(10);
   for (let i = 0; i < count; i++) {

@@ -185,9 +185,9 @@ fn item(app: &AppHandle, id: i64) -> Result<(HistoryItem, PathBuf), String> {
         let item = s
             .get(id)?
             .ok_or_else(|| store::StoreError("This capture is no longer in history.".into()))?;
-        let path = s
-            .resolve(&item.history_path)
-            .ok_or_else(|| store::StoreError("The file of this capture is missing. Delete it from History.".into()))?;
+        let path = s.resolve(&item.history_path).ok_or_else(|| {
+            store::StoreError("The file of this capture is missing. Delete it from History.".into())
+        })?;
         Ok((item, path))
     })
 }

@@ -1,7 +1,7 @@
-# Windows compile check, Rust tests and the UI in Edge. Runs only when started by hand (Actions tab, or
-# `gh workflow run ci.yml`), only when Windows code or Rust dependencies change.
-# macOS, frontend and license checks run locally (see the step "Verify"
-# commands), so they are not repeated here. No signing and no secrets.
+# Full check of the app: frontend (lint, build, Vitest, Playwright), Rust
+# (fmt, clippy, tests) and a Tauri build on macOS and Windows, and licences.
+# Runs only when started by hand (Actions tab, or `gh workflow run ci.yml`) to
+# save CI minutes while the repo is private. No signing and no secrets.
 name: CI
 
 on:
@@ -15,9 +15,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  frontend:
+    name: Frontend (lint, build, Vitest, Playwright)
+    # The UI runs in a browser harness with a mocked IPC layer, so the
+    # cheapest runner is enough (SPEC §8).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npx vitest run
+      - name: Install WebKit
+        run: npx playwright install --with-deps webkit
+      # Visual snapshots are made on macOS and skip here (e2e/visual.spec.ts).
+      - name: Playwright (WebKit)
+        run: npx playwright test --project=webkit
+      - name: Upload Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-webkit
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
   native:
-    name: Rust + Tauri build (Windows)
-    runs-on: windows-latest
+    name: Rust + Tauri build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS arm64
+            os: macos-latest
+          - name: Windows x64
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -31,7 +69,6 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
-      - run: npm run build
       - name: cargo fmt
         working-directory: src-tauri
         run: cargo fmt --check
@@ -41,17 +78,38 @@ jobs:
       - name: cargo test
         working-directory: src-tauri
         run: cargo test
-      - name: tauri build (debug, compile check)
+      - name: tauri build (debug, no bundle, unsigned)
         run: npm run tauri build -- --debug --no-bundle
-      # The overlay, editor and scrolling capture UI in Edge, the engine of
-      # WebView2 (Tauri's webview on Windows).
+      # Windows only: the overlay, editor and scrolling capture UI in Edge, the
+      # engine of WebView2 (Tauri's webview on Windows).
       - name: Playwright (Edge)
+        if: runner.os == 'Windows'
         run: npx playwright test --project=edge
         env:
           PW_EDGE: "1"
+      - name: Upload Playwright report and traces
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-edge
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
       # Real Windows.Graphics.Capture on the runner. Hosted runners may have no
       # usable desktop session, so a failure here is reported, not fatal.
       - name: Real screen capture (best effort)
+        if: runner.os == 'Windows'
         continue-on-error: true
         working-directory: src-tauri
         run: cargo test real_capture -- --ignored --nocapture
+
+  licenses:
+    name: Licences (cargo deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: src-tauri/Cargo.toml
+          command: check licenses

@@ -1,4 +1,6 @@
 mod capture;
+#[cfg(test)]
+mod flow_tests;
 mod history;
 mod hotkeys;
 mod ipc;

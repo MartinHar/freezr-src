@@ -14,9 +14,9 @@ use crate::toast;
 
 /// Write settings to the store file on disk.
 fn persist(app: &AppHandle, settings: &Settings) -> Result<(), String> {
-    let store = app
-        .store(STORE_FILE)
-        .map_err(|e| format!("Freezr could not open its settings file. Restart Freezr and try again. ({e})"))?;
+    let store = app.store(STORE_FILE).map_err(|e| {
+        format!("Freezr could not open its settings file. Restart Freezr and try again. ({e})")
+    })?;
     store.set(
         SETTINGS_KEY,
         serde_json::to_value(settings).map_err(|e| e.to_string())?,
@@ -224,10 +224,7 @@ pub fn screen_permission(state: State<'_, crate::overlay::CaptureState>) -> &'st
 /// macOS); returns the state right after asking.
 #[tauri::command]
 pub fn request_screen_permission(state: State<'_, crate::overlay::CaptureState>) -> &'static str {
-    crate::welcome::permission_label(
-        state.request_permission(),
-        crate::welcome::NEEDS_PERMISSION,
-    )
+    crate::welcome::permission_label(state.request_permission(), crate::welcome::NEEDS_PERMISSION)
 }
 
 /// Close the calling window (welcome and permission windows: their button
@@ -262,7 +259,9 @@ pub fn claim_selection(app: AppHandle, display_id: u32) {
 pub fn copy_text(text: String) -> Result<(), String> {
     arboard::Clipboard::new()
         .and_then(|mut c| c.set_text(text))
-        .map_err(|e| format!("Freezr could not copy to the clipboard. Try again, or save it instead. ({e})"))
+        .map_err(|e| {
+            format!("Freezr could not copy to the clipboard. Try again, or save it instead. ({e})")
+        })
 }
 
 // ---------------------------------------------------------------------------
@@ -276,9 +275,9 @@ fn read_image(request: &tauri::ipc::Request<'_>) -> Result<(RgbaImage, Option<u3
     let header =
         |name: &str| -> Option<&str> { request.headers().get(name).and_then(|v| v.to_str().ok()) };
     let number = |name: &str| -> Result<u32, String> {
-        header(name)
-            .and_then(|v| v.parse().ok())
-            .ok_or_else(|| format!("The image could not be prepared (missing {name}). Take the capture again."))
+        header(name).and_then(|v| v.parse().ok()).ok_or_else(|| {
+            format!("The image could not be prepared (missing {name}). Take the capture again.")
+        })
     };
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("The image could not be prepared. Take the capture again.".into());
@@ -482,9 +481,9 @@ fn choose_save_path(
 pub fn reveal_file(app: AppHandle, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     toast::hide(&app);
-    app.opener()
-        .reveal_item_in_dir(&path)
-        .map_err(|e| format!("Freezr could not show the file. It may have been moved or deleted. ({e})"))
+    app.opener().reveal_item_in_dir(&path).map_err(|e| {
+        format!("Freezr could not show the file. It may have been moved or deleted. ({e})")
+    })
 }
 
 /// Where Save writes when no folder is set (shown in Settings → Saving).
@@ -746,9 +745,9 @@ pub async fn history_save_as(app: AppHandle, ids: Vec<i64>) -> Result<usize, Str
 pub fn history_reveal(app: AppHandle, id: i64) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let path = history::reveal_target(&app, id)?;
-    app.opener()
-        .reveal_item_in_dir(&path)
-        .map_err(|e| format!("Freezr could not show the file. It may have been moved or deleted. ({e})"))
+    app.opener().reveal_item_in_dir(&path).map_err(|e| {
+        format!("Freezr could not show the file. It may have been moved or deleted. ({e})")
+    })
 }
 
 /// Open a stored image in the editor window as a new capture.

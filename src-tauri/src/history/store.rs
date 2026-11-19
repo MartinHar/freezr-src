@@ -141,13 +141,17 @@ impl std::fmt::Display for StoreError {
 
 impl From<rusqlite::Error> for StoreError {
     fn from(e: rusqlite::Error) -> Self {
-        StoreError(format!("Freezr could not read History. Restart Freezr and try again. ({e})"))
+        StoreError(format!(
+            "Freezr could not read History. Restart Freezr and try again. ({e})"
+        ))
     }
 }
 
 impl From<std::io::Error> for StoreError {
     fn from(e: std::io::Error) -> Self {
-        StoreError(format!("Freezr could not use the History folder. Check that the disk has free space and try again. ({e})"))
+        StoreError(format!(
+            "Freezr could not use the History folder. Check that the disk has free space and try again. ({e})"
+        ))
     }
 }
 
@@ -265,8 +269,9 @@ impl Store {
             ],
         )?;
         let id = self.conn.last_insert_rowid();
-        self.get_any(id)?
-            .ok_or_else(|| StoreError("The capture could not be added to History. Try again.".into()))
+        self.get_any(id)?.ok_or_else(|| {
+            StoreError("The capture could not be added to History. Try again.".into())
+        })
     }
 
     /// A visible (not soft-deleted) item.
