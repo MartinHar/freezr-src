@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MainTab, Settings } from "../../lib/ipc";
@@ -63,7 +63,9 @@ describe("MainWindow", () => {
 
   it("opens on the History tab with the capture shortcut in the empty state", async () => {
     render(<MainWindow />);
-    expect(screen.getByRole("tab", { name: "History" })).toHaveAttribute("aria-selected", "true");
+    expect(
+      within(screen.getByRole("tablist", { name: "Freezr" })).getByRole("tab", { name: "History" }),
+    ).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByText("No captures yet.", { exact: false })).toBeInTheDocument();
     expect(await screen.findByText(/K$/)).toBeInTheDocument();
   });
@@ -74,13 +76,32 @@ describe("MainWindow", () => {
 
     await user.click(screen.getByRole("tab", { name: "Settings" }));
     expect(screen.getByRole("heading", { name: "Shortcuts" })).toBeInTheDocument();
-    for (const name of ["Saving", "History", "Recording", "Advanced"]) {
-      expect(screen.getByRole("heading", { name })).toBeInTheDocument();
+    const sections = within(screen.getByRole("tablist", { name: "Settings sections" }));
+    for (const name of ["Shortcuts", "Saving", "Recording", "History", "Advanced"]) {
+      expect(sections.getByRole("tab", { name })).toBeInTheDocument();
     }
+    // One section at a time.
+    await user.click(sections.getByRole("tab", { name: "Recording" }));
+    expect(screen.getByRole("heading", { name: "Recording" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Shortcuts" })).not.toBeInTheDocument();
 
+    const main = within(screen.getByRole("tablist", { name: "Freezr" }));
+    main.getByRole("tab", { name: "Settings" }).focus();
     await user.keyboard("{ArrowLeft}");
-    expect(screen.getByRole("tab", { name: "History" })).toHaveFocus();
-    expect(screen.getByRole("tab", { name: "History" })).toHaveAttribute("aria-selected", "true");
+    expect(main.getByRole("tab", { name: "History" })).toHaveFocus();
+    expect(main.getByRole("tab", { name: "History" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("says when History could not load and offers to try again", async () => {
+    const user = userEvent.setup();
+    vi.mocked(ipc.historyList).mockRejectedValueOnce(
+      "Freezr could not read History. Restart Freezr and try again.",
+    );
+    render(<MainWindow />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Freezr could not load History.");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("No captures yet.", { exact: false })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("follows navigate events from the tray", async () => {
@@ -105,9 +126,26 @@ describe("MainWindow", () => {
     const user = userEvent.setup();
     render(<MainWindow />);
     await user.click(screen.getByRole("tab", { name: "Settings" }));
+    await user.click(screen.getByRole("tab", { name: "Advanced" }));
     const box = await screen.findByRole("checkbox", { name: "Show capture latency" });
     expect(box).not.toBeChecked();
     await user.click(box);
     expect(ipc.setSettings).toHaveBeenCalledWith({ advanced: { debugLatencyOverlay: true } });
+  });
+});
+
+describe("Keyboard shortcuts sheet", () => {
+  it("opens with ? and from Settings, and closes with Esc", async () => {
+    const user = userEvent.setup();
+    render(<MainWindow />);
+    await user.keyboard("?");
+    const sheet = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
+    expect(within(sheet).getByText("Capture an area")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Settings" }));
+    await user.click(await screen.findByRole("button", { name: "Show all shortcuts" }));
+    expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument();
   });
 });

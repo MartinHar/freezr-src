@@ -10,6 +10,7 @@ const handlers = new Map<string, Handler>();
 
 vi.mock("../../lib/ipc", () => ({
   getRecordingStatus: vi.fn(async () => null),
+  getSettings: vi.fn(async () => ({ shortcuts: { record: "Alt+Shift+R" } })),
   stopRecording: vi.fn(async () => {}),
   cancelRecording: vi.fn(async () => {}),
   onWindowEvent: vi.fn(async (event: string, handler: Handler) => {

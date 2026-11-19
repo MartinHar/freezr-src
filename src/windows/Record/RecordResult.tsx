@@ -41,11 +41,11 @@ export function RecordResult() {
   }, []);
 
   const result = status?.phase === "ready" ? status.result : null;
-  const busyRef = useRef(busy);
-  busyRef.current = busy;
+  const busyRef = useRef(false);
 
   const run = useCallback(async (action: Action) => {
     if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(action);
     setError(null);
     try {
@@ -55,6 +55,7 @@ export function RecordResult() {
     } catch (err) {
       setError(String(err));
     } finally {
+      busyRef.current = false;
       setBusy(null);
     }
   }, []);
@@ -99,7 +100,7 @@ export function RecordResult() {
       {phase === "failed" ? (
         <div className="rr-center">
           <p className="field-error" role="alert">
-            {status?.message ?? "The recording failed."}
+            {status?.message ?? "The recording failed. Close this window and record again."}
           </p>
           <button type="button" className="button-secondary" onClick={discard}>
             Close

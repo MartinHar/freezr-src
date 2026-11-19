@@ -26,6 +26,7 @@ import {
   type Doc,
 } from "../../editor/history";
 import { FONT_FAMILY, renderAnnotations } from "../../editor/render";
+import { placeByKeyboard } from "../../editor/keyboardPlace";
 import { snapRuler } from "../../editor/ruler";
 import {
   sizeOf,
@@ -425,8 +426,10 @@ export function Editor({
         scale,
         includeRulers: keyState.current.includeRulers,
       });
-      if (kind === "copy") await copyImage(image, services.displayId);
-      else await saveImage(image, services.displayId, kind === "saveAs");
+      if (kind === "copy") {
+        await copyImage(image, services.displayId);
+        setCopiedAt((n) => (n ?? 0) + 1);
+      } else await saveImage(image, services.displayId, kind === "saveAs");
       // On success Rust closes the overlay and shows the toast.
     } catch (err) {
       // The overlay stays open so the work is not lost.
@@ -436,9 +439,31 @@ export function Editor({
       setBusy(false);
     }
   }
+  const [copiedAt, setCopiedAt] = useState<number | undefined>(undefined);
   const outputRef = useRef(output);
   useEffect(() => {
     outputRef.current = output;
+  });
+
+  /** Enter: add the current tool's annotation in the middle (keyboard only). */
+  function placeWithKeyboard() {
+    const s = toDeviceStyle(style, scale);
+    const steps = doc.objects.filter((o) => o.type === "step").length;
+    const placed = placeByKeyboard(tool, selection, s, id(), doc.nextSeq, steps);
+    if (!placed) return;
+    if (placed.kind === "text") {
+      setTextEdit({ id: null, at: placed.at, text: "", style: s });
+      return;
+    }
+    const obj = placed.object;
+    setDoc((d) =>
+      addObject(obj.type === "step" ? { ...d, nextSeq: Math.max(d.nextSeq, obj.seq + 1) } : d, obj),
+    );
+    setSelectedId(obj.id);
+  }
+  const placeRef = useRef(placeWithKeyboard);
+  useEffect(() => {
+    placeRef.current = placeWithKeyboard;
   });
 
   // --- Pointer ------------------------------------------------------------------
@@ -597,6 +622,8 @@ export function Editor({
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      // A modal dialog (shortcuts cheat sheet) has the keyboard.
+      if (document.querySelector('[aria-modal="true"]')) return;
       const { selectedId, textEdit } = keyState.current;
       if (textEdit) {
         // Save works while typing; ⌘C stays "copy the selected text".
@@ -644,6 +671,18 @@ export function Editor({
         e.preventDefault();
         setDoc((d) => removeObject(d, selectedId));
         setSelectedId(null);
+        return;
+      }
+      // Enter on a focused button or field keeps its normal meaning.
+      const focused = document.activeElement;
+      const onControl =
+        focused instanceof HTMLElement &&
+        focused !== document.body &&
+        focused.matches("button, input, select, textarea, [role='button'], [tabindex]");
+      if (e.key === "Enter" && !mod && !e.altKey && !onControl) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) placeRef.current();
         return;
       }
       if (e.key.startsWith("Arrow") && selectedId) {
@@ -788,6 +827,7 @@ export function Editor({
           onSave={() => void output("save")}
           onSaveAs={() => void output("saveAs")}
           busy={busy}
+          copiedAt={copiedAt}
           left={tb.x}
           top={tb.y}
           side={tb.side}

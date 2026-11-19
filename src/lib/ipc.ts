@@ -190,6 +190,23 @@ export function openScreenRecordingSettings(): Promise<void> {
   return invoke<void>("open_screen_recording_settings");
 }
 
+/** Welcome window: Screen Recording permission ("notNeeded" on Windows). */
+export type ScreenPermission = "granted" | "denied" | "notNeeded";
+
+export function screenPermission(): Promise<ScreenPermission> {
+  return invoke<ScreenPermission>("screen_permission");
+}
+
+/** Shows the macOS prompt the first time; returns the state right after. */
+export function requestScreenPermission(): Promise<ScreenPermission> {
+  return invoke<ScreenPermission>("request_screen_permission");
+}
+
+/** Closes the calling window (welcome and permission windows only). */
+export function closeWindow(): Promise<void> {
+  return invoke<void>("close_window");
+}
+
 export function restartApp(): Promise<void> {
   return invoke<void>("restart_app");
 }

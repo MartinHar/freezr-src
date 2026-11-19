@@ -74,7 +74,8 @@ test("handles resize and dragging inside moves", async ({ page }) => {
   await drag(page, [100, 225], [50, 225]);
   expect(await selectionRect(page)).toEqual({ x: 100, y: 200, width: 900, height: 500 });
 
-  // Move from the inside.
+  // Move from the inside (Esc hides the toolbar first; inside it would draw).
+  await page.keyboard.press("Escape");
   await drag(page, [300, 200], [320, 230]);
   expect(await selectionRect(page)).toEqual({ x: 140, y: 260, width: 900, height: 500 });
 });
@@ -82,6 +83,7 @@ test("handles resize and dragging inside moves", async ({ page }) => {
 test("a selection cannot leave the display", async ({ page }) => {
   await open(page);
   await drag(page, [100, 100], [400, 300]);
+  await page.keyboard.press("Escape");
   await drag(page, [250, 200], [2000, 2000]);
   const r = await selectionRect(page);
   expect(r.x + r.width).toBe(2560);
@@ -108,10 +110,12 @@ test("Cmd/Ctrl+A selects the whole display", async ({ page }) => {
   await expect(page.getByTestId("selection-label")).toHaveText("2560 × 1600");
 });
 
-test("Esc clears the selection first, then cancels the capture", async ({ page }) => {
+test("Esc hides the toolbar, then clears the selection, then cancels", async ({ page }) => {
   await open(page);
   await drag(page, [100, 100], [400, 300]);
 
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("selection-layer")).toHaveAttribute("data-phase", "selecting");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("selection")).toHaveCount(0);
   expect(await ipcCalls(page, "cancelCapture")).toBe(0);
@@ -120,10 +124,9 @@ test("Esc clears the selection first, then cancels the capture", async ({ page }
   expect(await ipcCalls(page, "cancelCapture")).toBe(1);
 });
 
-test("Enter confirms; the toolbar docks below; Esc goes back to selecting", async ({ page }) => {
+test("mouse-up shows the toolbar below; Esc goes back to selecting", async ({ page }) => {
   await open(page);
   await drag(page, [100, 100], [400, 300]);
-  await page.keyboard.press("Enter");
 
   const layer = page.getByTestId("selection-layer");
   await expect(layer).toHaveAttribute("data-phase", "editing");
@@ -141,10 +144,29 @@ test("Enter confirms; the toolbar docks below; Esc goes back to selecting", asyn
   expect(await selectionRect(page)).toEqual({ x: 200, y: 200, width: 600, height: 400 });
 });
 
+test("with the toolbar up, the handles still resize; Esc then drag inside moves it", async ({
+  page,
+}) => {
+  await open(page);
+  await drag(page, [100, 100], [400, 300]);
+  const toolbar = page.getByRole("toolbar", { name: "Annotation tools" });
+  await expect(toolbar).toBeVisible();
+
+  // Bottom-right handle sits at (400, 300) in CSS pixels.
+  await drag(page, [400, 300], [500, 350]);
+  await expect(toolbar).toBeVisible();
+  expect(await selectionRect(page)).toEqual({ x: 200, y: 200, width: 800, height: 500 });
+  await expect(page.getByTestId("annotations")).toHaveAttribute("data-count", "0");
+
+  await page.keyboard.press("Escape");
+  await drag(page, [250, 200], [300, 250]); // inside: move
+  expect(await selectionRect(page)).toEqual({ x: 300, y: 300, width: 800, height: 500 });
+  await expect(toolbar).toBeVisible(); // back on mouse-up
+});
+
 test("the toolbar goes above a selection at the bottom and stays on screen", async ({ page }) => {
   await open(page);
   await drag(page, [900, 600], [1280, 800]);
-  await page.keyboard.press("Enter");
   const toolbar = page.getByRole("toolbar", { name: "Annotation tools" });
   await expect(toolbar).toHaveAttribute("data-side", "above");
   const box = (await toolbar.boundingBox())!;

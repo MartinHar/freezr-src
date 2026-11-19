@@ -13,6 +13,7 @@ import {
   type ToolStyle,
 } from "../../lib/ipc";
 import { detectPlatform } from "../../lib/shortcut";
+import { ShortcutSheet } from "../../components/ShortcutSheet";
 import { Editor } from "../Overlay/Editor";
 import { OverlayContext, type OverlayServices } from "../Overlay/context";
 import { SIDE_GAP, TOP_GAP, clampZoom, contentOffset, fitZoom, stepZoom } from "./zoom";
@@ -55,6 +56,8 @@ export function ScrollEditorWindow() {
   const [doc, setDocState] = useState<Doc>(emptyDoc);
   const setDoc = useCallback((update: (d: Doc) => Doc) => setDocState(update), []);
   const [annotation, setAnnotation] = useState<Settings["annotation"] | null>(null);
+  const [hotkeys, setHotkeys] = useState<Settings["shortcuts"] | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<{
     text: string;
     kind: "info" | "error";
@@ -81,7 +84,10 @@ export function ScrollEditorWindow() {
     if (started.current) return;
     started.current = true;
     getSettings()
-      .then((s) => setAnnotation(s.annotation))
+      .then((s) => {
+        setAnnotation(s.annotation);
+        setHotkeys(s.shortcuts);
+      })
       .catch((err) => console.error("Could not load settings", err));
     (async () => {
       const m = await getStitchedImage();
@@ -207,6 +213,9 @@ export function ScrollEditorWindow() {
       } else if (mod && e.key === "0") {
         e.preventDefault();
         fit();
+      } else if (e.key === "?" && !(e.target as HTMLElement | null)?.closest?.("textarea, input")) {
+        e.preventDefault();
+        setSheetOpen(true);
       } else if (e.key === "Escape") {
         e.preventDefault();
         closeScrollEditor().catch((err) => console.error("Could not close", err));
@@ -220,7 +229,11 @@ export function ScrollEditorWindow() {
     return (
       <div className="se-error" role="alert">
         <p>{error}</p>
-        <button type="button" onClick={() => closeScrollEditor().catch(() => {})}>
+        <button
+          type="button"
+          className="button-primary"
+          onClick={() => closeScrollEditor().catch(() => {})}
+        >
           Close
         </button>
       </div>
@@ -307,6 +320,9 @@ export function ScrollEditorWindow() {
             <Maximize2 size={18} />
           </button>
         </div>
+        {sheetOpen && (
+          <ShortcutSheet tone="dark" hotkeys={hotkeys} onClose={() => setSheetOpen(false)} />
+        )}
         {toastMessage && (
           <div
             className={toastMessage.kind === "error" ? "toast toast-error" : "toast"}

@@ -16,14 +16,14 @@ use crate::toast;
 fn persist(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     let store = app
         .store(STORE_FILE)
-        .map_err(|e| format!("Could not open the settings file: {e}"))?;
+        .map_err(|e| format!("Freezr could not open its settings file. Restart Freezr and try again. ({e})"))?;
     store.set(
         SETTINGS_KEY,
         serde_json::to_value(settings).map_err(|e| e.to_string())?,
     );
     store
         .save()
-        .map_err(|e| format!("Could not save settings: {e}"))
+        .map_err(|e| format!("Freezr could not save your settings. Check that the disk has free space and try again. ({e})"))
 }
 
 #[tauri::command]
@@ -46,6 +46,16 @@ pub fn set_settings(app: AppHandle, patch: Value) -> Result<Settings, String> {
     #[cfg(target_os = "macos")]
     if next.advanced.show_dock_icon != current.advanced.show_dock_icon {
         crate::apply_dock_visibility(&app, next.advanced.show_dock_icon);
+        if !next.advanced.show_dock_icon {
+            // Hiding the Dock icon deactivates the app, which sends the
+            // Settings window behind other apps: bring it back once the
+            // change has taken effect.
+            let app = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(150));
+                crate::refocus_main_window(&app);
+            });
+        }
     }
 
     let retention_changed = next.history.retention != current.history.retention;
@@ -145,16 +155,16 @@ pub fn open_screen_recording_settings(app: AppHandle) -> Result<(), String> {
         app.run_on_main_thread(move || {
             let _ = tx.send(macos_settings::open_in_front(SCREEN_RECORDING_URL));
         })
-        .map_err(|e| format!("Could not open System Settings: {e}"))?;
+        .map_err(|e| format!("Freezr could not open System Settings. Open System Settings yourself: Privacy & Security → Screen Recording. ({e})"))?;
         rx.recv_timeout(std::time::Duration::from_secs(5))
-            .map_err(|_| "Could not open System Settings (no answer).".to_string())?
+            .map_err(|_| "Freezr could not open System Settings. Open System Settings yourself: Privacy & Security → Screen Recording.".to_string())?
     }
     #[cfg(not(target_os = "macos"))]
     {
         use tauri_plugin_opener::OpenerExt;
         app.opener()
             .open_url(SCREEN_RECORDING_URL, None::<&str>)
-            .map_err(|e| format!("Could not open System Settings: {e}"))
+            .map_err(|e| format!("Freezr could not open System Settings. Open System Settings yourself: Privacy & Security → Screen Recording. ({e})"))
     }
 }
 
@@ -191,7 +201,7 @@ mod macos_settings {
             }
             let ns_url: *mut AnyObject = msg_send![class(c"NSURL")?, URLWithString: &*url_text];
             if ns_url.is_null() {
-                return Err("Could not open System Settings (bad link).".into());
+                return Err("Freezr could not open System Settings. Open System Settings yourself: Privacy & Security → Screen Recording.".into());
             }
             let workspace: *mut AnyObject = msg_send![class(c"NSWorkspace")?, sharedWorkspace];
             let opened: Bool = msg_send![workspace, openURL: ns_url];
@@ -200,6 +210,32 @@ mod macos_settings {
             }
         }
         Ok(())
+    }
+}
+
+/// Screen Recording permission for the welcome window: "granted", "denied"
+/// or "notNeeded" (Windows).
+#[tauri::command]
+pub fn screen_permission(state: State<'_, crate::overlay::CaptureState>) -> &'static str {
+    crate::welcome::permission_label(state.permission(), crate::welcome::NEEDS_PERMISSION)
+}
+
+/// Ask for Screen Recording permission (system prompt the first time on
+/// macOS); returns the state right after asking.
+#[tauri::command]
+pub fn request_screen_permission(state: State<'_, crate::overlay::CaptureState>) -> &'static str {
+    crate::welcome::permission_label(
+        state.request_permission(),
+        crate::welcome::NEEDS_PERMISSION,
+    )
+}
+
+/// Close the calling window (welcome and permission windows: their button
+/// and Esc). Other windows have their own close logic, so they are ignored.
+#[tauri::command]
+pub fn close_window(window: tauri::WebviewWindow) {
+    if crate::welcome::closable_by_frontend(window.label()) {
+        let _ = window.close();
     }
 }
 
@@ -226,7 +262,7 @@ pub fn claim_selection(app: AppHandle, display_id: u32) {
 pub fn copy_text(text: String) -> Result<(), String> {
     arboard::Clipboard::new()
         .and_then(|mut c| c.set_text(text))
-        .map_err(|e| format!("Could not copy to the clipboard: {e}"))
+        .map_err(|e| format!("Freezr could not copy to the clipboard. Try again, or save it instead. ({e})"))
 }
 
 // ---------------------------------------------------------------------------
@@ -242,10 +278,10 @@ fn read_image(request: &tauri::ipc::Request<'_>) -> Result<(RgbaImage, Option<u3
     let number = |name: &str| -> Result<u32, String> {
         header(name)
             .and_then(|v| v.parse().ok())
-            .ok_or_else(|| format!("The image could not be prepared (missing {name})."))
+            .ok_or_else(|| format!("The image could not be prepared (missing {name}). Take the capture again."))
     };
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("The image could not be prepared (expected raw bytes).".into());
+        return Err("The image could not be prepared. Take the capture again.".into());
     };
     let image = RgbaImage::new(number("x-width")?, number("x-height")?, bytes.clone())
         .map_err(|e| e.to_string())?;
@@ -448,7 +484,7 @@ pub fn reveal_file(app: AppHandle, path: String) -> Result<(), String> {
     toast::hide(&app);
     app.opener()
         .reveal_item_in_dir(&path)
-        .map_err(|e| format!("Could not show the file: {e}"))
+        .map_err(|e| format!("Freezr could not show the file. It may have been moved or deleted. ({e})"))
 }
 
 /// Where Save writes when no folder is set (shown in Settings → Saving).
@@ -712,7 +748,7 @@ pub fn history_reveal(app: AppHandle, id: i64) -> Result<(), String> {
     let path = history::reveal_target(&app, id)?;
     app.opener()
         .reveal_item_in_dir(&path)
-        .map_err(|e| format!("Could not show the file: {e}"))
+        .map_err(|e| format!("Freezr could not show the file. It may have been moved or deleted. ({e})"))
 }
 
 /// Open a stored image in the editor window as a new capture.

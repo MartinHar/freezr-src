@@ -141,13 +141,13 @@ impl std::fmt::Display for StoreError {
 
 impl From<rusqlite::Error> for StoreError {
     fn from(e: rusqlite::Error) -> Self {
-        StoreError(format!("History database error: {e}"))
+        StoreError(format!("Freezr could not read History. Restart Freezr and try again. ({e})"))
     }
 }
 
 impl From<std::io::Error> for StoreError {
     fn from(e: std::io::Error) -> Self {
-        StoreError(format!("History folder error: {e}"))
+        StoreError(format!("Freezr could not use the History folder. Check that the disk has free space and try again. ({e})"))
     }
 }
 
@@ -230,7 +230,7 @@ impl Store {
         let current = self.schema_version()?;
         if current > SCHEMA_VERSION {
             return Err(StoreError(format!(
-                "The history database was made by a newer Freezr (version {current})."
+                "History was saved by a newer version of Freezr (version {current}). Update Freezr to open it."
             )));
         }
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
@@ -266,7 +266,7 @@ impl Store {
         )?;
         let id = self.conn.last_insert_rowid();
         self.get_any(id)?
-            .ok_or_else(|| StoreError("The new history item was not found.".into()))
+            .ok_or_else(|| StoreError("The capture could not be added to History. Try again.".into()))
     }
 
     /// A visible (not soft-deleted) item.

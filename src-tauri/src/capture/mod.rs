@@ -284,7 +284,10 @@ impl fmt::Display for CaptureError {
             CaptureError::DisplayGone(_) => {
                 write!(f, "A display was disconnected while capturing. Try again.")
             }
-            CaptureError::NoDisplays => write!(f, "Freezr could not find any display to capture."),
+            CaptureError::NoDisplays => write!(
+                f,
+                "Freezr could not find any display to capture. Check that a display is connected and try again."
+            ),
             CaptureError::Failed(_) => write!(
                 f,
                 "Freezr could not capture the screen. Try again, and restart Freezr if it keeps happening."

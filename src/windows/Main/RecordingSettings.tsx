@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { setSettings, type Settings } from "../../lib/ipc";
+import { SettingRow } from "./SettingRow";
 
 interface Props {
   settings: Settings;
@@ -9,7 +10,7 @@ interface Props {
 type Field = "fps" | "maxSeconds" | "maxWidth";
 
 /** Allowed ranges; Rust clamps to the same values. */
-export const RECORDING_LIMITS: Record<Field, { min: number; max: number; unit: string }> = {
+const RECORDING_LIMITS: Record<Field, { min: number; max: number; unit: string }> = {
   fps: { min: 5, max: 30, unit: "fps" },
   maxSeconds: { min: 5, max: 300, unit: "seconds" },
   maxWidth: { min: 320, max: 3840, unit: "px" },
@@ -52,48 +53,49 @@ export function RecordingSettings({ settings, onChanged }: Props) {
   }
 
   return (
-    <div className="saving-grid recording-grid">
+    <div className="card">
       {(Object.keys(LABELS) as Field[]).map((field) => {
         const { min, max, unit } = RECORDING_LIMITS[field];
         const id = `recording-${field}`;
         const error = errors[field];
         return (
-          <div key={field} className="recording-row">
-            <label className="saving-label" htmlFor={id}>
-              {LABELS[field]}
-            </label>
-            <div className="saving-control">
-              <input
-                id={id}
-                className="number-input"
-                type="number"
-                inputMode="numeric"
-                min={min}
-                max={max}
-                step={1}
-                value={drafts[field] ?? String(settings.recording[field])}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={`${id}-hint`}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setDrafts((d) => ({ ...d, [field]: value }));
-                }}
-                onBlur={() => void commit(field)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void commit(field);
-                }}
-              />
-              <span className="muted">{unit}</span>
-            </div>
-            <p className="muted recording-hint" id={`${id}-hint`}>
-              {HINTS[field]}
-            </p>
-            {error && (
-              <p className="field-error" role="alert">
-                {error}
-              </p>
-            )}
-          </div>
+          <SettingRow
+            key={field}
+            id={`${id}-label`}
+            htmlFor={id}
+            label={LABELS[field]}
+            hint={
+              error ? (
+                <span className="field-error" role="alert">
+                  {error}
+                </span>
+              ) : (
+                HINTS[field]
+              )
+            }
+          >
+            <input
+              id={id}
+              className="number-input"
+              type="number"
+              inputMode="numeric"
+              min={min}
+              max={max}
+              step={1}
+              value={drafts[field] ?? String(settings.recording[field])}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={`${id}-label-hint`}
+              onChange={(e) => {
+                const value = e.target.value;
+                setDrafts((d) => ({ ...d, [field]: value }));
+              }}
+              onBlur={() => void commit(field)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void commit(field);
+              }}
+            />
+            <span className="muted unit">{unit}</span>
+          </SettingRow>
         );
       })}
     </div>

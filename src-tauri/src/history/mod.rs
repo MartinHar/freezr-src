@@ -187,7 +187,7 @@ fn item(app: &AppHandle, id: i64) -> Result<(HistoryItem, PathBuf), String> {
             .ok_or_else(|| store::StoreError("This capture is no longer in history.".into()))?;
         let path = s
             .resolve(&item.history_path)
-            .ok_or_else(|| store::StoreError("This capture's file is missing.".into()))?;
+            .ok_or_else(|| store::StoreError("The file of this capture is missing. Delete it from History.".into()))?;
         Ok((item, path))
     })
 }
@@ -202,7 +202,7 @@ fn load_image(path: &Path) -> Result<RgbaImage, String> {
     let bytes = std::fs::read(path).map_err(missing_file)?;
     let decoded = image::load_from_memory(&bytes).map_err(|e| {
         eprintln!("[freezr] decoding a history image: {e}");
-        "This capture could not be read.".to_string()
+        "This capture could not be read. Delete it from History.".to_string()
     })?;
     let rgba = decoded.to_rgba8();
     RgbaImage::new(rgba.width(), rgba.height(), rgba.into_raw()).map_err(|e| e.to_string())

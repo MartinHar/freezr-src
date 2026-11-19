@@ -105,7 +105,7 @@ pub fn write_files(
     saved_path: Option<&Path>,
     now_ms: i64,
 ) -> Result<NewItem, StoreError> {
-    let err = |what: &str, e: String| StoreError(format!("History: could not {what}: {e}"));
+    let err = |what: &str, e: String| StoreError(format!("The capture could not be added to History (could not {what}). Try again. ({e})"));
     let (kind, width, height, bytes, ext, first) = match capture {
         Capture::Image { image, kind } => {
             let bytes = output::encode(image, ImageFormat::Png, 0)

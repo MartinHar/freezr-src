@@ -239,6 +239,11 @@ describe("Overlay", () => {
     });
 
     it("the record hotkey records the current selection", async () => {
+      // ⌘A opens the editor (toolbar on selection); jsdom has no 2D canvas.
+      const noop = new Proxy({}, { get: () => () => {} });
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+        noop as unknown as CanvasRenderingContext2D,
+      );
       render(<Overlay displayId={1} />);
       await emit("capture-ready", { ...RECORD_META, recording: false });
       fireEvent.keyDown(window, { key: "a", metaKey: true, ctrlKey: true });

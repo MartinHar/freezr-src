@@ -26,12 +26,13 @@ test("the toolbar Record button counts down 3-2-1 over the selection, then recor
   page,
 }) => {
   await select(page);
-  await page.keyboard.press("Enter");
-  const button = page
+  await page
     .getByRole("toolbar", { name: "Annotation tools" })
-    .getByRole("button", { name: "Record GIF" });
-  await expect(button).toHaveAttribute("data-tooltip", /^Record GIF · /);
-  await button.click();
+    .getByRole("button", { name: "More tools" })
+    .click();
+  const item = page.getByRole("menuitem", { name: /^Record GIF/ });
+  await expect(item).toHaveAttribute("aria-keyshortcuts", /.+/);
+  await item.click();
 
   const countdown = page.getByTestId("countdown");
   await expect(countdown).toContainText("3");

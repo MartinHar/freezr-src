@@ -7,6 +7,7 @@ import { PermissionWindow } from "./windows/Permission/PermissionWindow";
 import { ScrollEditorWindow } from "./windows/Scroll/ScrollEditorWindow";
 import { ScrollBorder, ScrollPanel } from "./windows/Scroll/ScrollPanel";
 import { ToastWindow } from "./windows/Toast/ToastWindow";
+import { WelcomeWindow } from "./windows/Welcome/WelcomeWindow";
 import { RecordBorder, RecordControl } from "./windows/Record/RecordControl";
 import { RecordResult } from "./windows/Record/RecordResult";
 import "./styles.css";
@@ -19,6 +20,8 @@ if (label.startsWith("overlay-")) {
   view = <Overlay displayId={Number(label.slice("overlay-".length))} />;
 } else if (label === "permission") {
   view = <PermissionWindow />;
+} else if (label === "welcome") {
+  view = <WelcomeWindow />;
 } else if (label === "scroll-border") {
   document.documentElement.dataset.window = "scroll-border";
   view = <ScrollBorder />;

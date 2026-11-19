@@ -10,6 +10,7 @@ mod settings;
 mod stitch;
 mod toast;
 mod tray;
+mod welcome;
 
 use std::sync::Mutex;
 
@@ -42,6 +43,18 @@ pub fn show_main_window(app: &AppHandle, tab: MainTab) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.emit("navigate", tab);
         let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Bring the main window back to the front if it is open (no tab change).
+#[cfg(target_os = "macos")]
+pub fn refocus_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW)
+        && window.is_visible().unwrap_or(false)
+    {
+        let _ = app.show();
         let _ = window.show();
         let _ = window.set_focus();
     }
@@ -141,7 +154,7 @@ pub fn run() {
             if !launched_before {
                 store.set(LAUNCHED_BEFORE_KEY, true);
                 store.save()?;
-                show_main_window(handle, MainTab::History);
+                welcome::show(handle);
             }
             Ok(())
         })
@@ -178,6 +191,9 @@ pub fn run() {
             ipc::overlay_painted,
             ipc::open_screen_recording_settings,
             ipc::restart_app,
+            ipc::screen_permission,
+            ipc::request_screen_permission,
+            ipc::close_window,
             ipc::overlay_failed,
             ipc::claim_selection,
             ipc::copy_text,

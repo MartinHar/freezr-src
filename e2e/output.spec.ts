@@ -27,7 +27,6 @@ async function openEditor(page: Page) {
   await page.mouse.down();
   await page.mouse.move(700, 500, { steps: 5 });
   await page.mouse.up();
-  await page.keyboard.press("Enter");
   await expect(page.getByTestId("editor")).toBeVisible();
 }
 
@@ -122,7 +121,11 @@ test("select → blur → ⌘S saves with the blur baked in", async ({ page }) =
 
 test("Save as… asks for a path (saveAs flag)", async ({ page }) => {
   await openEditor(page);
-  await toolbar(page).getByRole("button", { name: "Save as…" }).click();
+  await toolbar(page).getByRole("button", { name: "More save options" }).click();
+  await page
+    .getByRole("menu", { name: "Save options" })
+    .getByRole("menuitem", { name: /^Save as…/ })
+    .click();
   const [[, , saveAs]] = await calls(page, "saveImage");
   expect(saveAs).toBe(true);
 });

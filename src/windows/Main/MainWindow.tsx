@@ -6,6 +6,8 @@ import {
   type MainTab,
   type Settings,
 } from "../../lib/ipc";
+import { Keyboard } from "lucide-react";
+import { ShortcutSheet } from "../../components/ShortcutSheet";
 import { HistoryTab } from "./HistoryTab";
 import { SettingsTab } from "./SettingsTab";
 
@@ -18,6 +20,7 @@ export function MainWindow() {
   const [tab, setTab] = useState<MainTab>("history");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [captureError, setCaptureError] = useState<string | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const tabRefs = useRef<Record<MainTab, HTMLButtonElement | null>>({
     history: null,
     settings: null,
@@ -36,6 +39,20 @@ export function MainWindow() {
     return () => {
       for (const p of unlisteners) p.then((fn) => fn()).catch(() => {});
     };
+  }, []);
+
+  // `?` opens the keyboard shortcuts (not while typing or recording a shortcut).
+  useEffect(() => {
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key !== "?" || event.defaultPrevented) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.("input, textarea, select, [role=dialog], [role=alertdialog]")) return;
+      if (document.querySelector("[data-recording]")) return;
+      event.preventDefault();
+      setSheetOpen(true);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   // WAI-ARIA tabs: arrow keys, Home and End move between tabs.
@@ -63,25 +80,41 @@ export function MainWindow() {
           </button>
         </div>
       )}
-      <div className="tablist" role="tablist" aria-label="Freezr" onKeyDown={onTabKeyDown}>
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            ref={(el) => {
-              tabRefs.current[t.id] = el;
-            }}
-            id={`tab-${t.id}`}
-            role="tab"
-            type="button"
-            className="tab"
-            aria-selected={tab === t.id}
-            aria-controls={`panel-${t.id}`}
-            tabIndex={tab === t.id ? 0 : -1}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="topbar">
+        <div
+          className="tablist segmented"
+          role="tablist"
+          aria-label="Freezr"
+          onKeyDown={onTabKeyDown}
+        >
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              ref={(el) => {
+                tabRefs.current[t.id] = el;
+              }}
+              id={`tab-${t.id}`}
+              role="tab"
+              type="button"
+              className="tab segment"
+              aria-selected={tab === t.id}
+              aria-controls={`panel-${t.id}`}
+              tabIndex={tab === t.id ? 0 : -1}
+              onClick={() => setTab(t.id)}
+            >
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="icon-button topbar-help"
+          aria-label="Keyboard shortcuts"
+          data-tooltip="Keyboard shortcuts · ?"
+          onClick={() => setSheetOpen(true)}
+        >
+          <Keyboard size={18} aria-hidden="true" />
+        </button>
       </div>
 
       <div
@@ -94,9 +127,16 @@ export function MainWindow() {
         {tab === "history" ? (
           <HistoryTab settings={settings} onSettingsChanged={reloadSettings} />
         ) : (
-          <SettingsTab settings={settings} onSettingsChanged={reloadSettings} />
+          <SettingsTab
+            settings={settings}
+            onSettingsChanged={reloadSettings}
+            onShowShortcuts={() => setSheetOpen(true)}
+          />
         )}
       </div>
+      {sheetOpen && (
+        <ShortcutSheet hotkeys={settings?.shortcuts} onClose={() => setSheetOpen(false)} />
+      )}
     </div>
   );
 }

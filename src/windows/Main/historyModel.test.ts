@@ -145,6 +145,7 @@ describe("grid layout", () => {
     const last = layout.rows[layout.rows.length - 1];
     expect(layout.height).toBe(last.top + last.height);
     expect(layout.rowOf).toEqual([1, 1, 1, 2, 2, 4, 4]);
+    expect(layout.rows.filter((r) => r.type === "header").map((r) => r.count)).toEqual([5, 2]);
   });
 
   it("renders only rows near the viewport", () => {

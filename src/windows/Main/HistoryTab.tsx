@@ -101,6 +101,7 @@ export function HistoryTab({ settings, onSettingsChanged }: Props) {
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<HistoryItem[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [focusIndex, setFocusIndex] = useState(-1);
   const anchor = useRef(-1);
@@ -142,6 +143,7 @@ export function HistoryTab({ settings, onSettingsChanged }: Props) {
         setNow(Date.now());
         setItems(all);
         setLoaded(true);
+        setLoadError(null);
         // Drop the selection of items that are gone; keep focus in range.
         setSelected((s) => {
           const next = new Set([...s].filter((id) => ids.has(id)));
@@ -152,7 +154,9 @@ export function HistoryTab({ settings, onSettingsChanged }: Props) {
       },
     ).catch((err) => {
       console.error("Could not load history", err);
-      if (alive) setLoaded(true);
+      if (!alive) return;
+      setLoaded(true);
+      setLoadError(String(err));
     });
     return () => {
       alive = false;
@@ -174,7 +178,9 @@ export function HistoryTab({ settings, onSettingsChanged }: Props) {
   // First paint after the first page arrived (shown with Settings → Advanced →
   // "Show capture latency"; SPEC F11 target < 150 ms with 1,000 items).
   useEffect(() => {
-    if (!loaded || firstPaintMs !== null) return;
+    // A tab mounted in the still-hidden window (app start) cannot paint, so
+    // its time would include the wait until the window is opened: skip it.
+    if (!loaded || firstPaintMs !== null || document.hidden) return;
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         const ms = Math.round(performance.now() - mountedAt);
@@ -517,7 +523,18 @@ export function HistoryTab({ settings, onSettingsChanged }: Props) {
 
   let empty: React.ReactNode = null;
   if (loaded && items.length === 0) {
-    if (filtered) {
+    if (loadError) {
+      empty = (
+        <div className="empty-state">
+          <p role="alert">
+            Freezr could not load History. {loadError}{" "}
+            <button type="button" className="link-button" onClick={reload}>
+              Try again
+            </button>
+          </p>
+        </div>
+      );
+    } else if (filtered) {
       empty = (
         <div className="empty-state">
           <p>
@@ -554,12 +571,12 @@ export function HistoryTab({ settings, onSettingsChanged }: Props) {
   return (
     <div className="history">
       <div className="history-filters">
-        <div className="chips" role="group" aria-label="Show">
+        <div className="segmented" role="group" aria-label="Show">
           {FILTERS.map((f) => (
             <button
               key={f.label}
               type="button"
-              className="chip"
+              className="segment"
               aria-pressed={kind === f.kind}
               onClick={() => setKind(f.kind)}
             >
@@ -634,7 +651,7 @@ export function HistoryTab({ settings, onSettingsChanged }: Props) {
             setScrollEl(el);
           }}
           className="history-scroll"
-          role="list"
+          role="region"
           aria-label="Captures, newest first"
           tabIndex={-1}
           onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
@@ -657,9 +674,10 @@ export function HistoryTab({ settings, onSettingsChanged }: Props) {
                   style={{ top: row.top, height: row.height }}
                 >
                   {row.label}
+                  <span className="day-count">{row.count}</span>
                 </h3>
               ) : (
-                <div key={row.key} className="card-row" style={{ top: row.top }}>
+                <div key={row.key} className="card-row" role="list" style={{ top: row.top }}>
                   {row.items.map((item, k) => {
                     const index = row.start + k;
                     const badge = badgeLabel(item.kind);
@@ -686,7 +704,6 @@ export function HistoryTab({ settings, onSettingsChanged }: Props) {
                           type="button"
                           className="hcard-main"
                           aria-pressed={isSelected}
-                          aria-label={`${kindNoun(item.kind)}, ${dayLabel(item.createdAt, now)} ${time}, ${sizeLabel(item)}`}
                           tabIndex={index === Math.max(focusIndex, 0) ? 0 : -1}
                           onClick={(e) => onCardClick(e, index)}
                           onDoubleClick={() => setPreviewId(item.id)}
@@ -704,8 +721,11 @@ export function HistoryTab({ settings, onSettingsChanged }: Props) {
                             {badge && <span className="badge hcard-badge">{badge}</span>}
                           </span>
                           <span className="hcard-meta">
-                            <span>{time}</span>
-                            <span className="muted">{sizeLabel(item)}</span>
+                            <span>{time}</span> <span className="muted">{sizeLabel(item)}</span>
+                          </span>
+                          {/* Name = visible text + context (axe: label-content-name-mismatch). */}
+                          <span className="sr-only">
+                            , {kindNoun(item.kind)}, {dayLabel(item.createdAt, now)}
                           </span>
                         </button>
                         <div className="hcard-actions">
@@ -800,7 +820,7 @@ export function HistoryTab({ settings, onSettingsChanged }: Props) {
         >
           <span>{toast.text}</span>
           {toast.undo && (
-            <button type="button" className="main-toast-action" onClick={() => void undoDelete()}>
+            <button type="button" className="toast-action" onClick={() => void undoDelete()}>
               Undo
             </button>
           )}

@@ -37,35 +37,40 @@ export function ShortcutSettings({ onChanged }: Props) {
   if (!rows) return null;
 
   return (
-    <div className="shortcut-list">
+    <div className="card">
       {rows.map((row) => {
         const error = changeErrors[row.action] ?? row.error;
         const errorId = `shortcut-error-${row.action}`;
         return (
-          <div key={row.action} className="shortcut-row">
-            <span className="shortcut-label" id={`shortcut-label-${row.action}`}>
-              {row.label}
-            </span>
-            <ShortcutRecorder
-              label={`${row.label} shortcut`}
-              combo={row.combo}
-              onRecord={(combo) => apply(row.action, combo)}
-              describedBy={error ? errorId : undefined}
-            />
-            <button
-              type="button"
-              className="button-secondary"
-              disabled={row.combo === row.defaultCombo && !error}
-              aria-label={`Reset ${row.label} shortcut to default`}
-              onClick={() => apply(row.action, row.defaultCombo)}
-            >
-              Reset
-            </button>
-            {error && (
-              <p className="field-error" id={errorId} role="alert">
-                {error}
-              </p>
-            )}
+          <div key={row.action} className="srow shortcut-row">
+            <div className="srow-text">
+              <span className="srow-label" id={`shortcut-label-${row.action}`}>
+                {row.label}
+              </span>
+              {error && (
+                <span className="field-error" id={errorId} role="alert">
+                  {error}
+                </span>
+              )}
+            </div>
+            <div className="srow-control">
+              <button
+                type="button"
+                className="button-ghost"
+                disabled={row.combo === row.defaultCombo && !error}
+                aria-label={`Reset ${row.label} shortcut to default`}
+                data-tooltip="Reset to default"
+                onClick={() => apply(row.action, row.defaultCombo)}
+              >
+                Reset
+              </button>
+              <ShortcutRecorder
+                label={`${row.label} shortcut`}
+                combo={row.combo}
+                onRecord={(combo) => apply(row.action, combo)}
+                describedBy={error ? errorId : undefined}
+              />
+            </div>
           </div>
         );
       })}

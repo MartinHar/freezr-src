@@ -61,8 +61,25 @@ test("the tall image opens at full width with the toolbar docked on top", async 
   expect(box.y).toBeLessThan(TOP);
   // The Rust copy is freed once the image is drawn.
   expect(await ipcCalls(page, "releaseStitchedImage")).toEqual([[1]]);
-  // No scrolling-capture button inside the scrolling capture editor.
-  await expect(toolbar.getByRole("button", { name: "Scrolling capture" })).toHaveCount(0);
+  // No scrolling capture or GIF inside the scrolling capture editor.
+  await toolbar.getByRole("button", { name: "More tools" }).click();
+  await expect(page.getByRole("menu", { name: "More tools" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /^Scrolling capture/ })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: /^Record GIF/ })).toHaveCount(0);
+});
+
+test("Copy turns into Copied for a moment without changing its width", async ({ page }) => {
+  await openScrollEditor(page);
+  const toolbar = page.getByRole("toolbar", { name: "Annotation tools" });
+  const copy = toolbar.getByRole("button", { name: "Copy" });
+  const before = (await copy.boundingBox())!.width;
+  const barBefore = (await toolbar.boundingBox())!.width;
+  await copy.click();
+  const copied = toolbar.getByRole("button", { name: "Copied" });
+  await expect(copied).toBeVisible();
+  expect((await copied.boundingBox())!.width).toBe(before);
+  expect((await toolbar.boundingBox())!.width).toBe(barBefore);
+  await expect(toolbar.getByRole("button", { name: "Copy" })).toBeVisible({ timeout: 3000 });
 });
 
 test("the view scrolls and an annotation lands where it was drawn", async ({ page }) => {
@@ -136,12 +153,13 @@ const REGION = { displayId: 1, x: 200, y: 200, width: 1200, height: 800 };
 
 test("the toolbar button starts scrolling capture with the selection", async ({ page }) => {
   await select(page);
-  await page.keyboard.press("Enter");
-  const button = page
+  await page
     .getByRole("toolbar", { name: "Annotation tools" })
-    .getByRole("button", { name: "Scrolling capture" });
-  await expect(button).toHaveAttribute("data-tooltip", /^Scrolling capture · /);
-  await button.click();
+    .getByRole("button", { name: "More tools" })
+    .click();
+  const item = page.getByRole("menuitem", { name: /^Scrolling capture/ });
+  await expect(item).toHaveAttribute("aria-keyshortcuts", /.+/);
+  await item.click();
   expect(await ipcCalls(page, "startScrollingCapture")).toEqual([[REGION]]);
 });
 
@@ -228,7 +246,7 @@ test("the image stays centred when zoomed out, and the toolbar tooltips open bel
 test("in the editor window, scrolling over the Size control changes the size", async ({ page }) => {
   await openScrollEditor(page);
   const toolbar = page.getByRole("toolbar", { name: "Annotation tools" });
-  const size = toolbar.getByRole("button", { name: "Size", exact: true });
+  const size = toolbar.getByRole("button", { name: /^Size \d/ });
   const before = Number((await size.textContent())?.match(/\d+/)?.[0]);
   await size.hover();
   await page.mouse.wheel(0, -100); // scroll up: bigger
@@ -255,7 +273,7 @@ test("in the editor window, the wheel resizes a just-drawn arrow, and scrolls on
   await openScrollEditor(page);
   const size = page
     .getByRole("toolbar", { name: "Annotation tools" })
-    .getByRole("button", { name: "Size", exact: true });
+    .getByRole("button", { name: /^Size \d/ });
   const sizeNow = async () => Number((await size.textContent())?.match(/\d+/)?.[0]);
   await page.keyboard.press("a");
   await drag(page, [500, 300], [700, 400]); // the new arrow is selected
@@ -270,4 +288,15 @@ test("in the editor window, the wheel resizes a just-drawn arrow, and scrolls on
   await page.mouse.wheel(0, 800);
   await expect.poll(async () => (await scrollPos(page)).top).toBeGreaterThan(0);
   expect(await sizeNow()).toBe(after);
+});
+
+test("? opens the shortcuts sheet in the editor window; Esc closes only the sheet", async ({
+  page,
+}) => {
+  await openScrollEditor(page);
+  await page.keyboard.press("?");
+  await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toHaveCount(0);
+  expect(await ipcCalls(page, "closeScrollEditor")).toHaveLength(0);
 });

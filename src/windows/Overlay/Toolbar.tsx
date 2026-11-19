@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -9,6 +10,8 @@ import {
 } from "react";
 import { placePopover, type PopoverSide } from "../../overlay/placement";
 import {
+  Check,
+  ChevronDown,
   Circle,
   Copy,
   Download,
@@ -17,6 +20,7 @@ import {
   Grid3x3,
   Hash,
   Highlighter,
+  MoreHorizontal,
   MoveUpRight,
   Pencil,
   Pipette,
@@ -29,15 +33,7 @@ import {
   Undo2,
 } from "lucide-react";
 import type { ToolStyle } from "../../lib/ipc";
-import {
-  PALETTE,
-  TOOLS,
-  sizeOf,
-  sizeProp,
-  sizeRange,
-  toolInfo,
-  type SizeRange,
-} from "../../editor/tools";
+import { PALETTE, sizeOf, sizeProp, sizeRange, toolInfo, type SizeRange } from "../../editor/tools";
 import type { Tool } from "../../editor/types";
 
 const ICONS: Record<Tool, ReactNode> = {
@@ -86,6 +82,8 @@ interface Props {
   onRecord?: () => void;
   /** Shortcut label of the record hotkey. */
   recordShortcut?: string;
+  /** Changes after each successful copy: the Copy button shows "Copied". */
+  copiedAt?: number;
   left: number;
   top: number;
   side: string;
@@ -125,18 +123,32 @@ function IconButton({
   );
 }
 
-/** Annotation toolbar (SPEC §4a): tools, options of the active tool, undo/redo, Copy/Save. */
+/** Always on the bar. The sixth slot shows one of FLEX (Blur until another is picked). */
+const FIXED: Tool[] = ["arrow", "rect", "text", "step", "pen"];
+const FLEX: Tool[] = ["blur", "ellipse", "highlighter", "redact", "ruler", "picker"];
+
+type Open = "color" | "size" | "more" | "save" | null;
+
+/**
+ * Annotation toolbar (SPEC §4a, version B of the toolbar ideas): five fixed
+ * tools, one slot for the last "More" tool, the active tool's options,
+ * Undo / Redo once there is something to undo, Copy and a Save split button.
+ */
 export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props, ref) {
   const { tool, style, isMac, onStyle } = props;
   const options = toolInfo(tool).options;
   const prop = sizeProp(tool);
   const range = sizeRange(tool);
   const size = sizeOf(tool, style);
-  const [open, setOpen] = useState<"color" | "size" | null>(null);
+  const [open, setOpen] = useState<Open>(null);
   // Each time a popover opens, slider moves merge into one undo step.
   const [gesture, setGesture] = useState(0);
+  const [slot, setSlot] = useState<Tool>(FLEX.includes(tool) ? tool : "blur");
+  const [showKeys, setShowKeys] = useState(false);
+  const [warm, setWarm] = useState(false);
+  const warmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  function toggle(which: "color" | "size") {
+  function toggle(which: Exclude<Open, null>) {
     setOpen((o) => (o === which ? null : which));
     setGesture((g) => g + 1);
   }
@@ -163,19 +175,88 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
     };
   }, [open]);
 
-  // A different tool has different options: close any open popover.
+  // Holding ⌥ / Alt shows each tool's letter on its button.
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => e.key === "Alt" && setShowKeys(true);
+    const up = (e: KeyboardEvent) => e.key === "Alt" && setShowKeys(false);
+    const reset = () => setShowKeys(false);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", reset);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", reset);
+    };
+  }, []);
+
+  // A different tool has different options: close any open popover. A tool
+  // from the "More" menu (or its letter) takes the sixth slot.
   const [lastTool, setLastTool] = useState(tool);
   if (lastTool !== tool) {
     setLastTool(tool);
     setOpen(null);
+    if (FLEX.includes(tool)) setSlot(tool);
   }
+
+  // The blue highlight slides to the active tool.
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const [indicator, setIndicator] = useState<{ x: number; width: number; ready: boolean } | null>(
+    null,
+  );
+  useLayoutEffect(() => {
+    const btn = toolsRef.current?.querySelector<HTMLElement>(`[data-tool="${tool}"]`);
+    if (!btn) return;
+    const next = { x: btn.offsetLeft, width: btn.offsetWidth };
+    setIndicator((i) =>
+      i && i.x === next.x && i.width === next.width ? i : { ...next, ready: i !== null },
+    );
+  }, [tool, slot]);
+
+  // "Copied" for 1.2 s after a successful copy (the button keeps its width).
+  const [copied, setCopied] = useState(false);
+  const [lastCopiedAt, setLastCopiedAt] = useState(props.copiedAt);
+  if (lastCopiedAt !== props.copiedAt) {
+    setLastCopiedAt(props.copiedAt);
+    if (props.copiedAt) setCopied(true);
+  }
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1200);
+    return () => clearTimeout(t);
+  }, [copied, props.copiedAt]);
+
   const mod = isMac ? "⌘" : "Ctrl+";
   const shift = isMac ? "⇧" : "Shift+";
+  const hasModes = Boolean(props.onScrollCapture || props.onRecord);
+  const showHistory = props.canUndo || props.canRedo;
+
+  function toolButton(id: Tool) {
+    const t = toolInfo(id);
+    return (
+      <button
+        key={id}
+        type="button"
+        className="tb-button tb-tool"
+        data-tool={id}
+        aria-label={t.label}
+        aria-pressed={tool === id}
+        aria-keyshortcuts={t.key}
+        data-tooltip={`${t.label} · ${t.key}`}
+        onClick={() => props.onTool(id)}
+      >
+        {ICONS[id]}
+        <span className="tb-key" aria-hidden="true">
+          {t.key}
+        </span>
+      </button>
+    );
+  }
 
   return (
     <div
       ref={ref}
-      className="toolbar"
+      className={["toolbar", showKeys ? "tb-show-keys" : "", warm ? "tb-warm" : ""].join(" ")}
       role="toolbar"
       aria-label="Annotation tools"
       data-side={props.side}
@@ -184,19 +265,81 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
       onDoubleClick={(e) => e.stopPropagation()}
       // Scrolling over the toolbar or a popover must not resize anything.
       onWheel={(e) => e.stopPropagation()}
+      // Tooltips wait 400 ms on the first hover, then show at once along the bar.
+      onPointerOver={(e) => {
+        if (warm || warmTimer.current || !(e.target as Element).closest?.("[data-tooltip]")) return;
+        warmTimer.current = setTimeout(() => setWarm(true), 450);
+      }}
+      onPointerLeave={() => {
+        if (warmTimer.current) clearTimeout(warmTimer.current);
+        warmTimer.current = null;
+        setWarm(false);
+      }}
     >
-      <div className="tb-group">
-        {TOOLS.map((t) => (
-          <IconButton
-            key={t.id}
-            label={t.label}
-            shortcut={t.key}
-            pressed={tool === t.id}
-            onClick={() => props.onTool(t.id)}
+      <div className="tb-group tb-tools" ref={toolsRef}>
+        {indicator && (
+          <span
+            className={indicator.ready ? "tb-indicator tb-indicator-ready" : "tb-indicator"}
+            aria-hidden="true"
+            style={{ width: indicator.width, transform: `translateX(${indicator.x}px)` }}
+          />
+        )}
+        {FIXED.map(toolButton)}
+        {toolButton(slot)}
+        <span className="tb-popover-anchor">
+          <button
+            type="button"
+            className="tb-button"
+            aria-label="More tools"
+            aria-haspopup="menu"
+            aria-expanded={open === "more"}
+            data-tooltip="More tools"
+            onClick={() => toggle("more")}
           >
-            {ICONS[t.id]}
-          </IconButton>
-        ))}
+            <MoreHorizontal size={18} />
+          </button>
+          {open === "more" && (
+            <Menu label="More tools" side={props.side} onClose={() => setOpen(null)}>
+              {FLEX.filter((id) => id !== slot).map((id) => (
+                <MenuItem
+                  key={id}
+                  icon={ICONS[id]}
+                  label={toolInfo(id).label}
+                  shortcut={toolInfo(id).key}
+                  onClick={() => {
+                    setOpen(null);
+                    props.onTool(id);
+                  }}
+                />
+              ))}
+              {hasModes && <div className="tb-menu-sep" role="separator" />}
+              {props.onScrollCapture && (
+                <MenuItem
+                  icon={<ScrollText size={18} />}
+                  label="Scrolling capture"
+                  shortcut={props.scrollShortcut}
+                  disabled={props.busy}
+                  onClick={() => {
+                    setOpen(null);
+                    props.onScrollCapture?.();
+                  }}
+                />
+              )}
+              {props.onRecord && (
+                <MenuItem
+                  icon={<Video size={18} />}
+                  label="Record GIF"
+                  shortcut={props.recordShortcut}
+                  disabled={props.busy}
+                  onClick={() => {
+                    setOpen(null);
+                    props.onRecord?.();
+                  }}
+                />
+              )}
+            </Menu>
+          )}
+        </span>
       </div>
 
       {(options.color ||
@@ -232,7 +375,7 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
                 checked={props.includeRulers}
                 onChange={(e) => props.onIncludeRulers(e.target.checked)}
               />
-              In image
+              Include in image
             </label>
           )}
           {tool === "picker" &&
@@ -247,83 +390,189 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
         </div>
       )}
 
-      {(props.onScrollCapture || props.onRecord) && (
-        <div className="tb-group">
-          {props.onScrollCapture && (
-            <IconButton
-              label="Scrolling capture"
-              shortcut={props.scrollShortcut}
-              disabled={props.busy}
-              onClick={props.onScrollCapture}
-            >
-              <ScrollText size={18} />
-            </IconButton>
-          )}
-          {props.onRecord && (
-            <IconButton
-              label="Record GIF"
-              shortcut={props.recordShortcut}
-              disabled={props.busy}
-              onClick={props.onRecord}
-            >
-              <Video size={18} />
-            </IconButton>
-          )}
+      {/* Rule 1: Undo / Redo appear once there is something to undo. */}
+      {showHistory && (
+        <div className="tb-group tb-history">
+          <IconButton
+            label="Undo"
+            shortcut={`${mod}Z`}
+            disabled={!props.canUndo}
+            onClick={props.onUndo}
+          >
+            <Undo2 size={18} />
+          </IconButton>
+          <IconButton
+            label="Redo"
+            shortcut={`${shift}${mod}Z`}
+            disabled={!props.canRedo}
+            onClick={props.onRedo}
+          >
+            <Redo2 size={18} />
+          </IconButton>
         </div>
       )}
 
-      <div className="tb-group">
-        <IconButton
-          label="Undo"
-          shortcut={`${mod}Z`}
-          disabled={!props.canUndo}
-          onClick={props.onUndo}
-        >
-          <Undo2 size={18} />
-        </IconButton>
-        <IconButton
-          label="Redo"
-          shortcut={`${shift}${mod}Z`}
-          disabled={!props.canRedo}
-          onClick={props.onRedo}
-        >
-          <Redo2 size={18} />
-        </IconButton>
-      </div>
-
       <div className="tb-group tb-actions">
-        <IconButton
-          label="Save as…"
-          shortcut={`${shift}${mod}S`}
+        <button
+          type="button"
+          className={copied ? "tb-button tb-primary tb-copied" : "tb-button tb-primary"}
+          aria-label={copied ? "Copied" : "Copy"}
+          aria-keyshortcuts={`${mod}C`}
+          data-tooltip={`Copy · ${mod}C`}
           disabled={props.busy}
-          onClick={props.onSaveAs}
-        >
-          <FolderDown size={18} />
-        </IconButton>
-        <IconButton
-          label="Copy"
-          shortcut={`${mod}C`}
-          disabled={props.busy}
-          primary
           onClick={props.onCopy}
         >
-          <Copy size={18} />
-          <span>Copy</span>
-        </IconButton>
-        <IconButton
-          label="Save"
-          shortcut={`${mod}S`}
-          disabled={props.busy}
-          primary
-          onClick={props.onSave}
-        >
-          <Download size={18} />
-          <span>Save</span>
-        </IconButton>
+          <span className="tb-swap" aria-hidden="true">
+            <Copy size={18} className="tb-swap-a" />
+            <Check size={18} className="tb-swap-b" />
+          </span>
+          <span className="tb-label-stack" aria-hidden="true">
+            <span className="tb-label-a">Copy</span>
+            <span className="tb-label-b">Copied</span>
+          </span>
+        </button>
+        <span className="tb-popover-anchor tb-split">
+          <IconButton
+            label="Save"
+            shortcut={`${mod}S`}
+            disabled={props.busy}
+            primary
+            onClick={props.onSave}
+          >
+            <Download size={18} />
+            <span>Save</span>
+          </IconButton>
+          <button
+            type="button"
+            className="tb-button tb-primary tb-split-more"
+            aria-label="More save options"
+            aria-haspopup="menu"
+            aria-expanded={open === "save"}
+            data-tooltip={`Save as… · ${shift}${mod}S`}
+            disabled={props.busy}
+            onClick={() => toggle("save")}
+          >
+            <ChevronDown size={16} />
+          </button>
+          {open === "save" && (
+            <Menu label="Save options" side={props.side} onClose={() => setOpen(null)}>
+              <MenuItem
+                icon={<Download size={18} />}
+                label="Save"
+                shortcut={`${mod}S`}
+                onClick={() => {
+                  setOpen(null);
+                  props.onSave();
+                }}
+              />
+              <MenuItem
+                icon={<FolderDown size={18} />}
+                label="Save as…"
+                shortcut={`${shift}${mod}S`}
+                onClick={() => {
+                  setOpen(null);
+                  props.onSaveAs();
+                }}
+              />
+            </Menu>
+          )}
+        </span>
       </div>
     </div>
   );
 });
+
+/**
+ * Menu under (or over) its toolbar button. Focus moves to the first item;
+ * ↑ / ↓ move between items, Esc closes (handled by the toolbar).
+ */
+function Menu({
+  label,
+  side,
+  onClose,
+  children,
+}: {
+  label: string;
+  side: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Focus the first item once the popover is placed (it is hidden until then).
+  const focusFirst = useCallback(() => {
+    ref.current
+      ?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')
+      ?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    const menu = ref.current;
+    const anchor = menu?.parentElement?.querySelector<HTMLElement>("[aria-haspopup]");
+    // Return focus to the menu button when the menu closes with focus inside it.
+    return () => {
+      const active = document.activeElement;
+      if (!active || active === document.body || menu?.contains(active))
+        anchor?.focus({ preventScroll: true });
+    };
+  }, []);
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Tab") return;
+    const items = [
+      ...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? []),
+    ];
+    if (e.key === "Tab") {
+      onClose();
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const next =
+      e.key === "ArrowDown" ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+    items[next]?.focus();
+  }
+  return (
+    <Popover
+      className="tb-menu"
+      label={label}
+      role="menu"
+      preferred={side === "above" ? "above" : "below"}
+      innerRef={ref}
+      onKeyDown={onKeyDown}
+      onPlaced={focusFirst}
+    >
+      {children}
+    </Popover>
+  );
+}
+
+function MenuItem({
+  icon,
+  label,
+  shortcut,
+  disabled,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  shortcut?: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className="tb-menu-item"
+      aria-keyshortcuts={shortcut}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {icon}
+      <span>{label}</span>
+      {shortcut && <kbd className="tb-menu-key">{shortcut}</kbd>}
+    </button>
+  );
+}
 
 function ColorControl({
   color,
@@ -425,7 +674,6 @@ function SizeControl({
       <button
         type="button"
         className="tb-button tb-size"
-        aria-label="Size"
         aria-expanded={open}
         aria-haspopup="dialog"
         data-tooltip={
@@ -435,6 +683,7 @@ function SizeControl({
         }
         onClick={onToggle}
       >
+        <span className="sr-only">Size </span>
         {value}
         <small>{range.unit}</small>
       </button>
@@ -448,6 +697,7 @@ function SizeControl({
             type="button"
             className="tb-button"
             aria-label="Smaller"
+            data-tooltip="Smaller · scroll down"
             onClick={() => onChange(clamp(value - range.step), key)}
           >
             −
@@ -465,6 +715,7 @@ function SizeControl({
             type="button"
             className="tb-button"
             aria-label="Bigger"
+            data-tooltip="Bigger · scroll up"
             onClick={() => onChange(clamp(value + range.step), key)}
           >
             +
@@ -487,14 +738,24 @@ function Popover({
   className,
   label,
   preferred,
+  role = "dialog",
+  innerRef,
+  onKeyDown,
+  onPlaced,
   children,
 }: {
   className: string;
   label: string;
   preferred: PopoverSide;
+  role?: "dialog" | "menu";
+  innerRef?: React.RefObject<HTMLDivElement | null>;
+  onKeyDown?: (e: React.KeyboardEvent) => void;
+  /** Called once the popover is placed and visible. */
+  onPlaced?: () => void;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ownRef = useRef<HTMLDivElement>(null);
+  const ref = innerRef ?? ownRef;
   const [place, setPlace] = useState<{ side: PopoverSide; shiftX: number } | null>(null);
 
   useLayoutEffect(() => {
@@ -509,13 +770,19 @@ function Popover({
       preferred,
     );
     setPlace((p) => (p && p.side === next.side && p.shiftX === next.shiftX ? p : next));
-  }, [preferred]);
+  }, [preferred, ref]);
+
+  const placed = place !== null;
+  useEffect(() => {
+    if (placed) onPlaced?.();
+  }, [placed, onPlaced]);
 
   return (
     <div
       ref={ref}
       className={`tb-popover ${className}`}
-      role="dialog"
+      role={role}
+      onKeyDown={onKeyDown}
       aria-label={label}
       data-side={place?.side ?? preferred}
       style={{

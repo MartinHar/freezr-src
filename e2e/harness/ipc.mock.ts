@@ -334,9 +334,16 @@ export async function copyRecordingFile() {
 // `&fixture=empty` starts with no items, `&fixture=off` with history turned off.
 // Item times are relative to `Date.now()` (tests fix the clock at noon).
 
+const HOTKEYS = [
+  ["capture_region", "Capture region", "CmdOrCtrl+Shift+X"],
+  ["capture_scrolling", "Scrolling capture", "Alt+Shift+S"],
+  ["record", "Record GIF", "Alt+Shift+R"],
+  ["open_history", "Open history", "Alt+Shift+H"],
+].map(([action, label, combo]) => ({ action, label, combo, defaultCombo: combo, error: null }));
+
 export async function getHotkeys() {
   record("getHotkeys");
-  return [];
+  return HOTKEYS;
 }
 
 export async function registerHotkey(...args: unknown[]) {
@@ -444,8 +451,9 @@ function visible(): MockItem[] {
 }
 
 function strip(i: MockItem): HistoryItem {
-  const { deleted: _deleted, ...item } = i;
-  return item;
+  const item: Partial<MockItem> = { ...i };
+  delete item.deleted;
+  return item as HistoryItem;
 }
 
 export async function historyList(q: HistoryQuery) {

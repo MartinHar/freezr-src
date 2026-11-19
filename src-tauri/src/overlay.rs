@@ -54,6 +54,17 @@ pub struct CaptureState {
 }
 
 impl CaptureState {
+    /// Current Screen Recording permission (always granted on Windows).
+    pub fn permission(&self) -> Permission {
+        self.capturer.permission()
+    }
+
+    /// Ask for the permission (macOS shows the system prompt the first time and
+    /// adds Freezr to the Screen Recording list).
+    pub fn request_permission(&self) -> Permission {
+        self.capturer.request_permission()
+    }
+
     pub fn new(capturer: Box<dyn ScreenCapturer>) -> Self {
         Self {
             capturer,

@@ -42,7 +42,7 @@ describe("SavingSettings", () => {
   it("chooses a folder with the native picker and saves it", async () => {
     const onChanged = vi.fn();
     render(<SavingSettings settings={settings()} onChanged={onChanged} />);
-    await userEvent.click(screen.getByRole("button", { name: "Choose…" }));
+    await userEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
     expect(ipc.pickFolder).toHaveBeenCalled();
     expect(ipc.setSettings).toHaveBeenCalledWith({ saving: { directory: "/Volumes/Work/caps" } });
     expect(onChanged).toHaveBeenCalled();
@@ -51,7 +51,7 @@ describe("SavingSettings", () => {
   it("does nothing when the picker is cancelled", async () => {
     vi.mocked(ipc.pickFolder).mockResolvedValueOnce(null);
     render(<SavingSettings settings={settings()} />);
-    await userEvent.click(screen.getByRole("button", { name: "Choose…" }));
+    await userEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
     expect(ipc.setSettings).not.toHaveBeenCalled();
   });
 
@@ -82,7 +82,7 @@ describe("SavingSettings", () => {
     render(<SavingSettings settings={settings()} />);
     const box = screen.getByRole("checkbox", { name: /screenshots at standard size/ });
     expect(box).not.toBeChecked();
-    expect(box).toHaveAccessibleDescription(/Halves width and height on 2× displays/);
+    expect(box).toHaveAccessibleDescription(/Half width and height on 2× displays/);
     await userEvent.click(box);
     expect(ipc.setSettings).toHaveBeenCalledWith({ saving: { standardSize: true } });
   });

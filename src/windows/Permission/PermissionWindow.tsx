@@ -1,9 +1,15 @@
-import { useState } from "react";
-import { openScreenRecordingSettings, restartApp } from "../../lib/ipc";
+import { useCallback, useState } from "react";
+import { closeWindow, openScreenRecordingSettings, restartApp } from "../../lib/ipc";
+import { useEscapeToClose } from "../../lib/useEscapeToClose";
 
 /** macOS: explains why Screen Recording permission is needed and how to grant it. */
 export function PermissionWindow() {
   const [error, setError] = useState<string | null>(null);
+
+  const close = useCallback(() => {
+    closeWindow().catch((err) => setError(String(err)));
+  }, []);
+  useEscapeToClose(close);
 
   function openSettings() {
     setError(null);

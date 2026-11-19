@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { detectPlatform, formatShortcut } from "../../lib/shortcut";
+import { ShortcutSheet } from "../../components/ShortcutSheet";
 import { OverlayContext, type OverlayServices } from "./context";
 import { SelectionLayer } from "./SelectionLayer";
 import type { Rect } from "../../editor/types";
@@ -70,6 +71,8 @@ export function Overlay({ displayId }: Props) {
   const [annotation, setAnnotation] = useState<Settings["annotation"] | null>(null);
   const [scrollCombo, setScrollCombo] = useState<string | null>(null);
   const [recordCombo, setRecordCombo] = useState<string | null>(null);
+  const [hotkeys, setHotkeys] = useState<Settings["shortcuts"] | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
   // 3-2-1 before recording starts; Esc cancels it.
   const [countdown, setCountdown] = useState<{ selection: Rect; left: number } | null>(null);
   const [toastMessage, setToastMessage] = useState<{
@@ -139,6 +142,7 @@ export function Overlay({ displayId }: Props) {
           setAnnotation(s.annotation);
           setScrollCombo(s.shortcuts.captureScrolling);
           setRecordCombo(s.shortcuts.record);
+          setHotkeys(s.shortcuts);
         })
         .catch((err) => console.error("Could not load settings", err));
       try {
@@ -233,7 +237,12 @@ export function Overlay({ displayId }: Props) {
   // Countdown: one step a second, then record. Esc goes back to the selection.
   useEffect(() => {
     if (!countdown) return;
-    if (countdown.left === 0) {
+    const timer = setTimeout(() => {
+      if (countdown.left > 1) {
+        setCountdown({ ...countdown, left: countdown.left - 1 });
+        return;
+      }
+      // After "1": record.
       const s = countdown.selection;
       setCountdown(null);
       startRecording({
@@ -243,9 +252,7 @@ export function Overlay({ displayId }: Props) {
         width: Math.round(s.width),
         height: Math.round(s.height),
       }).catch((err) => toast(String(err), "error"));
-      return;
-    }
-    const timer = setTimeout(() => setCountdown((c) => (c ? { ...c, left: c.left - 1 } : c)), 1000);
+    }, 1000);
     function onKeyDown(event: KeyboardEvent) {
       // Before the selection layer sees it (it would also back out one level).
       event.preventDefault();
@@ -258,6 +265,18 @@ export function Overlay({ displayId }: Props) {
       window.removeEventListener("keydown", onKeyDown, { capture: true });
     };
   }, [countdown, displayId, toast]);
+
+  // `?` opens the shortcuts cheat sheet (not while typing a text annotation).
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (event.key !== "?" || target?.closest?.("textarea, input")) return;
+      event.preventDefault();
+      setSheetOpen(true);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   function cancel() {
     cancelCapture().catch((err) => console.error("Could not cancel capture", err));
@@ -288,6 +307,9 @@ export function Overlay({ displayId }: Props) {
             scale={meta?.scaleFactor ?? 1}
             left={countdown.left}
           />
+        )}
+        {sheetOpen && (
+          <ShortcutSheet tone="dark" hotkeys={hotkeys} onClose={() => setSheetOpen(false)} />
         )}
         {latency !== null && (
           <div className="latency-badge" role="status">

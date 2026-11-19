@@ -136,7 +136,7 @@ export const CARD_META_HEIGHT = 40;
 const THUMB_RATIO = 10 / 16;
 
 export type GridRow =
-  | { type: "header"; key: string; label: string; top: number; height: number }
+  | { type: "header"; key: string; label: string; count: number; top: number; height: number }
   | {
       type: "cards";
       key: string;
@@ -170,6 +170,7 @@ export function gridLayout(groups: DayGroup[], width: number): GridLayout {
       type: "header",
       key: `h-${group.key}`,
       label: group.label,
+      count: group.items.length,
       top,
       height: HEADER_HEIGHT,
     });

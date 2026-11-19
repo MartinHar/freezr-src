@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main, overlay, permission, toast, scrolling capture and recording windows",
+  "description": "Capability for the main, overlay, permission, welcome, toast, scrolling capture and recording windows",
   "windows": [
     "main",
     "overlay-*",
     "permission",
+    "welcome",
     "toast",
     "scroll-border",
     "scroll-panel",

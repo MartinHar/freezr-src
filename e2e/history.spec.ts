@@ -6,6 +6,9 @@ import { expect, test, type Page } from "@playwright/test";
 // 14 Nov 2026.
 
 const NOON = new Date("2026-11-17T12:00:00");
+/** Edge runs on Windows CI: Ctrl, Del and Explorer instead of ⌘, ⌫ and Finder. */
+const MAC = process.platform === "darwin";
+const MOD = MAC ? "⌘" : "Ctrl+";
 
 async function open(page: Page, fixture?: "empty" | "off") {
   await page.clock.install({ time: NOON });
@@ -26,13 +29,14 @@ const card = (page: Page, time: string) =>
 test("empty state names the capture shortcut", async ({ page }) => {
   await open(page, "empty");
   await expect(page.getByText(/No captures yet\. Press/)).toBeVisible();
-  await expect(page.locator(".empty-state kbd")).toHaveText("⇧⌘X");
+  await expect(page.locator(".empty-state kbd")).toHaveText(MAC ? "⇧⌘X" : "Ctrl+Shift+X");
   await expect(cards(page)).toHaveCount(0);
 });
 
 test("groups captures under Today, Yesterday and dates, newest first", async ({ page }) => {
   await open(page);
-  await expect(page.locator(".day-header")).toHaveText(["Today", "Yesterday", "14 Nov 2026"]);
+  await expect(page.locator(".day-header")).toHaveText([/^Today/, /^Yesterday/, /^14 Nov 2026/]);
+  await expect(page.locator(".day-count")).toHaveText(["3", "2", "2"]);
   await expect(page.locator(".hcard-meta > span:first-child")).toHaveText([
     "11:00",
     "09:15",
@@ -102,10 +106,10 @@ test("hover bar copies and shows tooltips with shortcuts", async ({ page }) => {
   await c.hover();
   const copy = c.getByRole("button", { name: "Copy", exact: true });
   await expect(copy).toBeVisible();
-  await expect(copy).toHaveAttribute("data-tooltip", "Copy · ⌘C");
+  await expect(copy).toHaveAttribute("data-tooltip", `Copy · ${MOD}C`);
   await expect(c.getByRole("button", { name: "Delete" })).toHaveAttribute(
     "data-tooltip",
-    "Delete · ⌫",
+    MAC ? "Delete · ⌫" : "Delete · Del",
   );
   await copy.click();
   expect(await calls(page, "historyCopy")).toEqual([[5]]);
@@ -125,7 +129,7 @@ test("context menu deletes after confirmation, and Undo restores", async ({ page
     /Copy/,
     /Save as…/,
     /Open in editor/,
-    /Show in Finder/,
+    MAC ? /Show in Finder/ : /Show in Explorer/,
     /Delete/,
   ]);
   await expect(menu.getByRole("menuitem").first()).toBeFocused();
@@ -152,7 +156,7 @@ test("keyboard: copy, delete with and without confirmation, purge after 5 s", as
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
   await expect(card(page, "09:00").first().locator(".hcard-main")).toBeFocused();
-  await page.keyboard.press("Meta+c");
+  await page.keyboard.press("ControlOrMeta+c");
   expect(await calls(page, "historyCopy")).toEqual([[5]]);
 
   // Delete asks; Esc cancels.
@@ -177,7 +181,7 @@ test("multi-select with Cmd+click and Shift+click for bulk delete and save", asy
   await card(page, "11:00").locator(".hcard-main").click();
   await card(page, "22:00")
     .locator(".hcard-main")
-    .click({ modifiers: ["Meta"] });
+    .click({ modifiers: ["ControlOrMeta"] });
   await expect(page.locator(".hcard[data-selected]")).toHaveCount(2);
   await card(page, "22:00").click({ button: "right" });
   await expect(page.getByRole("menuitem")).toHaveText([
@@ -192,7 +196,7 @@ test("multi-select with Cmd+click and Shift+click for bulk delete and save", asy
     .locator(".hcard-main")
     .click({ modifiers: ["Shift"] });
   await expect(page.locator(".hcard[data-selected]")).toHaveCount(5);
-  await page.keyboard.press("Meta+s");
+  await page.keyboard.press("ControlOrMeta+s");
   expect(await calls(page, "historySaveAs")).toEqual([[[7, 6, 5, 4, 3]]]);
   await page.keyboard.press("Delete");
   await expect(page.getByRole("alertdialog")).toContainText("Delete 5 captures?");
@@ -208,7 +212,7 @@ test("E opens an image in the editor; errors show as an alert", async ({ page })
   await page.evaluate(() => {
     window.__ipc.failNext.historyCopy = "The file of this capture is missing.";
   });
-  await page.keyboard.press("Meta+c");
+  await page.keyboard.press("ControlOrMeta+c");
   await expect(page.getByRole("alert")).toHaveText("The file of this capture is missing.");
 });
 
@@ -216,9 +220,9 @@ test("dragging a card starts a native file drag", async ({ page }) => {
   await open(page);
   const box = await card(page, "11:00").boundingBox();
   if (!box) throw new Error("no card");
-  await page.mouse.move(box.x + 40, box.y + 40);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.mouse.move(box.x + 80, box.y + 60, { steps: 4 });
+  await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 + 20, { steps: 4 });
   await page.mouse.up();
   expect(await calls(page, "historyStartDrag")).toEqual([[7]]);
 });
@@ -236,18 +240,22 @@ test("history off: the tab says why and can turn it back on", async ({ page }) =
 test("Settings → History: retention, usage, clear, don't keep history", async ({ page }) => {
   await open(page);
   await page.getByRole("tab", { name: "Settings" }).click();
-  const group = page.locator("section", { has: page.getByRole("heading", { name: "History" }) });
-  await expect(group.getByLabel("30 days")).toBeChecked();
+  await page
+    .getByRole("tablist", { name: "Settings sections" })
+    .getByRole("tab", { name: "History" })
+    .click();
+  const group = page.getByRole("tabpanel", { name: "History" });
+  await expect(group.getByLabel("Keep captures for")).toHaveValue("days30");
   await expect(group).toContainText("History uses");
   await expect(group).toContainText("(7 captures)");
-  await group.getByLabel("Last 100 captures").check();
+  await group.getByLabel("Keep captures for").selectOption("last100");
   expect(await calls(page, "setSettings")).toEqual([[{ history: { retention: "last100" } }]]);
   await group.getByRole("button", { name: "Clear history…" }).click();
   await expect(page.getByRole("alertdialog")).toContainText("Clear history?");
   await page.getByRole("alertdialog").getByRole("button", { name: "Clear history" }).click();
   expect(await calls(page, "historyClear")).toHaveLength(1);
   await expect(group).toContainText("(0 captures)");
-  await group.getByLabel("Don't keep history").check();
+  await group.getByRole("checkbox", { name: "Don't keep history" }).check();
   const set = await calls(page, "setSettings");
   expect(set[set.length - 1]).toEqual([{ history: { enabled: false } }]);
 });
@@ -259,10 +267,10 @@ test("selected items are deleted together from the selection bar or the hover ba
   await card(page, "11:00").locator(".hcard-main").click();
   await card(page, "09:15")
     .locator(".hcard-main")
-    .click({ modifiers: ["Meta"] });
+    .click({ modifiers: ["ControlOrMeta"] });
   await card(page, "22:00")
     .locator(".hcard-main")
-    .click({ modifiers: ["Meta"] });
+    .click({ modifiers: ["ControlOrMeta"] });
   const bar = page.getByRole("toolbar", { name: "Selected captures" });
   await expect(bar).toContainText("3 selected");
   await bar.getByRole("button", { name: "Delete 3" }).click();
@@ -288,7 +296,56 @@ test("selected items are deleted together from the selection bar or the hover ba
   await card(page, "09:00")
     .last()
     .locator(".hcard-main")
-    .click({ modifiers: ["Meta"] });
+    .click({ modifiers: ["ControlOrMeta"] });
   await page.getByRole("button", { name: "Deselect" }).click();
   await expect(page.locator(".hcard[data-selected]")).toHaveCount(0);
+});
+
+test.describe("at the default window size (880 × 620)", () => {
+  test.use({ viewport: { width: 880, height: 620 } });
+
+  test("every Settings section fits without scrolling", async ({ page }) => {
+    await open(page);
+    await page.getByRole("tab", { name: "Settings" }).click();
+    const sections = page.getByRole("tablist", { name: "Settings sections" });
+    for (const name of ["Shortcuts", "Saving", "Recording", "History", "Advanced"]) {
+      await sections.getByRole("tab", { name }).click();
+      await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
+      const overflow = await page
+        .locator(".tabpanel")
+        .evaluate((el) => el.scrollHeight - el.clientHeight);
+      expect(overflow, name).toBeLessThanOrEqual(0);
+    }
+  });
+
+  test("the shortcuts sheet stays inside the window and its list scrolls", async ({ page }) => {
+    await open(page);
+    await page.keyboard.press("?");
+    const sheet = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    const box = (await sheet.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(620);
+    const body = sheet.locator(".sheet-body");
+    expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    const area = (await body.boundingBox())!;
+    await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
+    await page.mouse.wheel(0, 600);
+    await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    // The last section can be reached.
+    await body.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect(sheet.getByRole("region", { name: "Help" })).toBeInViewport();
+  });
+
+  test("? and the keyboard button open the shortcuts sheet", async ({ page }) => {
+    await open(page);
+    await page.keyboard.press("?");
+    await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
+    await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+    // Typing ? in the search box does not open it.
+    await page.keyboard.press("Escape");
+    await page.getByLabel("Search by date or time").fill("?");
+    await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toHaveCount(0);
+  });
 });

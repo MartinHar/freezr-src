@@ -78,7 +78,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     menu.append(&MenuItem::with_id(
         app,
         NEW_CAPTURE,
-        "New capture",
+        "Capture an area",
         true,
         None::<&str>,
     )?)?;

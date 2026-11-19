@@ -61,6 +61,18 @@ function labelText(r: Rect): string {
   return `${r.width} × ${r.height}`;
 }
 
+/** Enter / double-click: start scroll mode or recording, or show the toolbar. */
+function confirmSelection(
+  selection: Rect,
+  intent: Intent,
+  services: OverlayServices,
+  setPhase: (phase: Phase) => void,
+) {
+  if (intent === "scroll" && services.startScroll) services.startScroll(selection);
+  else if (intent === "record" && services.startRecord) services.startRecord(selection);
+  else setPhase("editing");
+}
+
 /**
  * Region selection on the frozen frame (SPEC F3). The model works in device
  * pixels; this component converts pointer positions in and rectangles out.
@@ -150,19 +162,6 @@ export function SelectionLayer({
         } else onCancel();
         return;
       }
-      if (phase !== "selecting") return;
-
-      if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === "a") {
-        event.preventDefault();
-        setSelection(selectAll(frame));
-        return;
-      }
-      if (!selection) return;
-      if (key === "Enter") {
-        event.preventDefault();
-        confirm(selection, intent, services);
-        return;
-      }
       const step = event.shiftKey ? 10 : 1;
       const delta: Record<string, [number, number]> = {
         ArrowLeft: [-step, 0],
@@ -170,10 +169,27 @@ export function SelectionLayer({
         ArrowUp: [0, -step],
         ArrowDown: [0, step],
       };
-      if (key in delta) {
+      // Arrows nudge the selection in both phases (the editor takes them first
+      // when an annotation is selected).
+      if (selection && key in delta) {
         event.preventDefault();
         const [dx, dy] = delta[key];
         setSelection(move(selection, dx, dy, frame));
+        return;
+      }
+      if (phase !== "selecting") return;
+
+      if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === "a") {
+        event.preventDefault();
+        setSelection(selectAll(frame));
+        // Screenshots show the toolbar right away; scroll / record still wait for Enter.
+        if (intent === "edit") setPhase("editing");
+        return;
+      }
+      if (!selection) return;
+      if (key === "Enter") {
+        event.preventDefault();
+        confirmSelection(selection, intent, services, setPhase);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -225,21 +241,26 @@ export function SelectionLayer({
   function onPointerUp() {
     if (drag && (drag.kind !== "create" || drag.moved) && selection) {
       setSelection(finalize(selection, frame));
+      // Martin 2026-11-18: the toolbar appears on mouse-up, no Enter needed.
+      if (intent === "edit") setPhase("editing");
     }
     setDrag(null);
+  }
+
+  /** While the toolbar is up, the handles above it still resize the selection. */
+  function onEditHandleDown(event: PointerEvent<HTMLSpanElement>, handle: Handle) {
+    if (event.button !== 0 || !selection) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    setCursor({ x: event.clientX, y: event.clientY });
+    setDrag({ kind: "resize", handle, original: selection });
   }
 
   function onDoubleClick(event: React.MouseEvent) {
     if (phase !== "selecting" || !selection) return;
     const p = toDevice({ x: event.clientX, y: event.clientY }, scale);
     if (hitTest(selection, p, 0) !== "inside") return;
-    confirm(selection, intent, services);
-  }
-
-  function confirm(selection: Rect, intent: Intent, services: OverlayServices) {
-    if (intent === "scroll" && services.startScroll) services.startScroll(selection);
-    else if (intent === "record" && services.startRecord) services.startRecord(selection);
-    else setPhase("editing");
+    confirmSelection(selection, intent, services, setPhase);
   }
 
   const css = selection ? toCss(selection, scale) : null;
@@ -271,6 +292,11 @@ export function SelectionLayer({
       onDoubleClick={onDoubleClick}
     >
       {!css && <div className="dim-full" />}
+      {intent === "edit" && phase === "selecting" && !css && (
+        <div className="scroll-hint" data-testid="select-hint">
+          {`Drag to select an area · ${services.isMac ? "⌘A" : "Ctrl+A"} whole screen · Esc cancel · ? all shortcuts`}
+        </div>
+      )}
       {intent !== "edit" && phase === "selecting" && (
         <div className="scroll-hint" role="status" data-testid="scroll-hint">
           {intent === "scroll"
@@ -314,6 +340,22 @@ export function SelectionLayer({
           doc={doc}
           setDoc={setDoc}
         />
+      )}
+      {phase === "editing" && css && (
+        <div
+          className="edit-handles"
+          style={{ left: css.x, top: css.y, width: css.width, height: css.height }}
+        >
+          {HANDLES.map((h) => (
+            <span
+              key={h}
+              className={`handle handle-${h}`}
+              data-testid={`edit-handle-${h}`}
+              style={{ cursor: cursorFor(h) }}
+              onPointerDown={(e) => onEditHandleDown(e, h)}
+            />
+          ))}
+        </div>
       )}
     </div>
   );

@@ -10,7 +10,6 @@ async function openEditor(page: Page) {
   await page.mouse.down();
   await page.mouse.move(700, 500, { steps: 5 });
   await page.mouse.up();
-  await page.keyboard.press("Enter");
   await expect(page.getByTestId("editor")).toBeVisible();
 }
 
@@ -33,31 +32,72 @@ async function ipcCalls(page: Page, name: string) {
 
 test("every toolbar button has a tooltip; tools show their shortcut", async ({ page }) => {
   await openEditor(page);
-  const buttons = toolbar(page).getByRole("button");
+  const buttons = toolbar(page).locator(":scope > .tb-group button");
   const count = await buttons.count();
-  expect(count).toBeGreaterThan(15);
+  expect(count).toBeGreaterThan(10);
   for (let i = 0; i < count; i++) {
     const tip = await buttons.nth(i).getAttribute("data-tooltip");
     expect(tip, `button ${i}`).toBeTruthy();
   }
+  // On the bar: five fixed tools and the slot (Blur until another is picked).
   for (const [name, key] of [
     ["Arrow", "A"],
     ["Rectangle", "R"],
-    ["Ellipse", "O"],
-    ["Pen", "P"],
     ["Text", "T"],
-    ["Highlighter", "H"],
     ["Numbered step", "N"],
+    ["Pen", "P"],
     ["Blur", "B"],
-    ["Redact", "X"],
-    ["Ruler", "M"],
-    ["Color picker", "I"],
   ]) {
     await expect(toolbar(page).getByRole("button", { name, exact: true })).toHaveAttribute(
       "data-tooltip",
       `${name} · ${key}`,
     );
   }
+  // The rest are in "More tools", each with its letter.
+  await toolbar(page).getByRole("button", { name: "More tools" }).click();
+  const menu = page.getByRole("menu", { name: "More tools" });
+  for (const [name, key] of [
+    ["Ellipse", "O"],
+    ["Highlighter", "H"],
+    ["Redact", "X"],
+    ["Ruler", "M"],
+    ["Color picker", "I"],
+  ]) {
+    await expect(menu.getByRole("menuitem", { name: new RegExp(`^${name}`) })).toHaveAttribute(
+      "aria-keyshortcuts",
+      key,
+    );
+  }
+});
+
+test("a tool from More takes the sixth slot; Blur moves into the menu", async ({ page }) => {
+  await openEditor(page);
+  await toolbar(page).getByRole("button", { name: "More tools" }).click();
+  const menu = page.getByRole("menu", { name: "More tools" });
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await menu.getByRole("menuitem", { name: /^Ellipse/ }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(toolbar(page).getByRole("button", { name: "Ellipse", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(toolbar(page).getByRole("button", { name: "Blur", exact: true })).toHaveCount(0);
+  // A letter does the same: X puts Redact in the slot.
+  await page.keyboard.press("x");
+  await expect(toolbar(page).getByRole("button", { name: "Redact", exact: true })).toBeVisible();
+  await toolbar(page).getByRole("button", { name: "More tools" }).click();
+  await expect(menu.getByRole("menuitem", { name: /^Blur/ })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /^Ellipse/ })).toBeVisible();
+});
+
+test("Undo / Redo appear only after the first annotation", async ({ page }) => {
+  await openEditor(page);
+  await expect(toolbar(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await drag(page, [200, 200], [400, 300]);
+  await expect(toolbar(page).getByRole("button", { name: "Undo" })).toBeEnabled();
+  await page.keyboard.press("ControlOrMeta+z");
+  // Still shown: Redo is possible now.
+  await expect(toolbar(page).getByRole("button", { name: "Redo" })).toBeEnabled();
 });
 
 test("letter shortcuts switch tools", async ({ page }) => {
@@ -230,7 +270,7 @@ test("the size slider changes the size of the selected object as one undo step",
 }) => {
   await openEditor(page);
   await drag(page, [200, 200], [400, 300]); // arrow, selected
-  const sizeButton = toolbar(page).getByRole("button", { name: "Size", exact: true });
+  const sizeButton = toolbar(page).getByRole("button", { name: /^Size \d/ });
   await expect(sizeButton).toContainText("4");
   await sizeButton.click();
   const dialog = page.getByRole("dialog", { name: "Size" });
@@ -245,7 +285,7 @@ test("the size slider changes the size of the selected object as one undo step",
   await expect(canvas(page)).toHaveAttribute("data-count", "1");
   // The arrow is back to 4 px (the tool keeps the remembered 12 px).
   await page.mouse.click(300, 250);
-  await expect(sizeButton).toHaveText("4px");
+  await expect(sizeButton).toHaveText("Size 4px");
   await page.keyboard.press("ControlOrMeta+z");
   await expect(canvas(page)).toHaveAttribute("data-count", "0");
 });
@@ -253,7 +293,7 @@ test("the size slider changes the size of the selected object as one undo step",
 test("scrolling changes the text size", async ({ page }) => {
   await openEditor(page);
   await page.keyboard.press("t");
-  const sizeButton = toolbar(page).getByRole("button", { name: "Size", exact: true });
+  const sizeButton = toolbar(page).getByRole("button", { name: /^Size \d/ });
   await expect(sizeButton).toContainText("20");
   await page.mouse.move(300, 300);
   await page.mouse.wheel(0, -100); // scroll up = bigger
@@ -285,15 +325,14 @@ test("popovers stay fully on screen when the toolbar is near the bottom", async 
   await page.mouse.down();
   await page.mouse.move(1240, 700, { steps: 5 });
   await page.mouse.up();
-  await page.keyboard.press("Enter");
   const bar = (await toolbar(page).boundingBox())!;
   expect(bar.y + bar.height).toBeGreaterThan(700); // toolbar sits below, near the edge
 
   for (const [button, dialog] of [
-    ["Color", "Colors"],
-    ["Size", "Size"],
-  ]) {
-    await toolbar(page).getByRole("button", { name: button, exact: true }).click();
+    [/^Color$/, "Colors"],
+    [/^Size \d/, "Size"],
+  ] as const) {
+    await toolbar(page).getByRole("button", { name: button }).click();
     const pop = page.getByRole("dialog", { name: dialog });
     await expect(pop).toBeVisible();
     const box = (await pop.boundingBox())!;
@@ -307,7 +346,9 @@ test("popovers stay fully on screen when the toolbar is near the bottom", async 
 
 test("the size slider can be dragged, and scrolling over it changes the size", async ({ page }) => {
   await openEditor(page);
-  await toolbar(page).getByRole("button", { name: "Size", exact: true }).click();
+  await toolbar(page)
+    .getByRole("button", { name: /^Size \d/ })
+    .click();
   const slider = page.getByRole("dialog", { name: "Size" }).getByRole("slider", { name: "Size" });
   const before = Number(await slider.inputValue());
   const box = (await slider.boundingBox())!;
@@ -320,4 +361,62 @@ test("the size slider can be dragged, and scrolling over it changes the size", a
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, 100); // scroll down: smaller
   await expect.poll(async () => Number(await slider.inputValue())).toBeLessThan(dragged);
+});
+
+test("the overlay explains how to start, and the hint goes away once a region is selected", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const hint = page.getByTestId("select-hint");
+  await expect(hint).toHaveText(
+    "Drag to select an area · ⌘A whole screen · Esc cancel · ? all shortcuts",
+  );
+  await page.mouse.move(100, 100);
+  await page.mouse.down();
+  await page.mouse.move(400, 300, { steps: 3 });
+  await expect(hint).toHaveCount(0);
+});
+
+test("size buttons have tooltips; Copy and Save stand out from the tools", async ({ page }) => {
+  await openEditor(page);
+  await toolbar(page)
+    .getByRole("button", { name: /^Size \d/ })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Size" });
+  await expect(dialog.getByRole("button", { name: "Smaller" })).toHaveAttribute(
+    "data-tooltip",
+    "Smaller · scroll down",
+  );
+  await expect(dialog.getByRole("button", { name: "Bigger" })).toHaveAttribute(
+    "data-tooltip",
+    "Bigger · scroll up",
+  );
+  const bg = (name: string) =>
+    toolbar(page)
+      .getByRole("button", { name, exact: true })
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await bg("Copy")).toBe("rgb(37, 99, 235)");
+  expect(await bg("Save")).toBe("rgb(37, 99, 235)");
+  expect(await bg("Arrow")).not.toBe("rgb(37, 99, 235)");
+});
+
+test("? opens the shortcuts cheat sheet in the overlay; Esc closes only the sheet", async ({
+  page,
+}) => {
+  await openEditor(page);
+  await page.keyboard.press("?");
+  const sheet = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole("region", { name: "Tools" })).toContainText("Arrow");
+  // Tool letters do nothing while the sheet is open.
+  await page.keyboard.press("r");
+  await expect(toolbar(page).getByRole("button", { name: "Arrow" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  // The editor is still open (Esc did not also back out of it).
+  await expect(page.getByTestId("editor")).toBeVisible();
+  expect(await ipcCalls(page, "cancelCapture")).toEqual([]);
 });
