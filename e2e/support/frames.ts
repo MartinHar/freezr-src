@@ -24,6 +24,3 @@ export function tallColor(x: number, y: number): number[] {
   const band = Math.floor(y / 100);
   return [(band * 37) % 256, (band * 91 + x) % 256 >= 128 ? 200 : 120, 90, 255];
 }
-
-/** Edge runs on Windows CI: Ctrl, Del and Explorer instead of ⌘, ⌫ and Finder. */
-export const MAC = process.platform === "darwin";

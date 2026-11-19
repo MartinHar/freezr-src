@@ -1,16 +1,14 @@
-import { expect, MAC, test } from "./support/fixtures";
+import { expect, test } from "./support/fixtures";
 
 // History tab (step 09) in the browser harness: `/?view=history` renders the
 // real main window with fixture items from e2e/harness/ipc.mock.ts. The clock
 // is fixed at noon, so the fixture has 3 items today, 2 yesterday and 2 on
 // 14 Nov 2026. Settings → History tests live in settings.spec.ts.
 
-const MOD = MAC ? "⌘" : "Ctrl+";
-
-test("empty state names the capture shortcut", async ({ page, history }) => {
+test("empty state names the capture shortcut", async ({ page, history, mac }) => {
   await history.open("empty");
   await expect(page.getByText(/No captures yet\. Press/)).toBeVisible();
-  await expect(page.locator(".empty-state kbd")).toHaveText(MAC ? "⇧⌘X" : "Ctrl+Shift+X");
+  await expect(page.locator(".empty-state kbd")).toHaveText(mac ? "⇧⌘X" : "Ctrl+Shift+X");
   await expect(history.cards).toHaveCount(0);
 });
 
@@ -84,16 +82,16 @@ test("double-click opens the preview; arrows move; Esc closes", async ({ page, h
   await expect(page.locator(".preview-count")).toHaveText(/of 7/);
 });
 
-test("hover bar copies and shows tooltips with shortcuts", async ({ page, history, ipc }) => {
+test("hover bar copies and shows tooltips with shortcuts", async ({ page, history, ipc, mac }) => {
   await history.open();
   const c = history.card("09:00").first();
   await c.hover();
   const copy = c.getByRole("button", { name: "Copy", exact: true });
   await expect(copy).toBeVisible();
-  await expect(copy).toHaveAttribute("data-tooltip", `Copy · ${MOD}C`);
+  await expect(copy).toHaveAttribute("data-tooltip", `Copy · ${mac ? "⌘" : "Ctrl+"}C`);
   await expect(c.getByRole("button", { name: "Delete" })).toHaveAttribute(
     "data-tooltip",
-    MAC ? "Delete · ⌫" : "Delete · Del",
+    mac ? "Delete · ⌫" : "Delete · Del",
   );
   await copy.click();
   expect(await ipc.calls("historyCopy")).toEqual([[5]]);
@@ -109,6 +107,7 @@ test("context menu deletes after confirmation, and Undo restores", async ({
   page,
   history,
   ipc,
+  mac,
 }) => {
   await history.open();
   await history.card("11:00").click({ button: "right" });
@@ -117,7 +116,7 @@ test("context menu deletes after confirmation, and Undo restores", async ({
     /Copy/,
     /Save as…/,
     /Open in editor/,
-    MAC ? /Show in Finder/ : /Show in Explorer/,
+    mac ? /Show in Finder/ : /Show in Explorer/,
     /Delete/,
   ]);
   await expect(menu.getByRole("menuitem").first()).toBeFocused();
@@ -142,13 +141,14 @@ test("keyboard: copy, delete with and without confirmation, purge after 5 s", as
   page,
   history,
   ipc,
+  mod,
 }) => {
   await history.open();
   await history.card("11:00").locator(".hcard-main").click();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
   await expect(history.card("09:00").first().locator(".hcard-main")).toBeFocused();
-  await page.keyboard.press("ControlOrMeta+c");
+  await page.keyboard.press(`${mod}+c`);
   expect(await ipc.calls("historyCopy")).toEqual([[5]]);
 
   // Delete asks; Esc cancels.
@@ -172,13 +172,14 @@ test("multi-select with Cmd+click and Shift+click for bulk delete and save", asy
   page,
   history,
   ipc,
+  mod,
 }) => {
   await history.open();
   await history.card("11:00").locator(".hcard-main").click();
   await history
     .card("22:00")
     .locator(".hcard-main")
-    .click({ modifiers: ["ControlOrMeta"] });
+    .click({ modifiers: [mod] });
   await expect(page.locator(".hcard[data-selected]")).toHaveCount(2);
   await history.card("22:00").click({ button: "right" });
   await expect(page.getByRole("menuitem")).toHaveText([
@@ -194,7 +195,7 @@ test("multi-select with Cmd+click and Shift+click for bulk delete and save", asy
     .locator(".hcard-main")
     .click({ modifiers: ["Shift"] });
   await expect(page.locator(".hcard[data-selected]")).toHaveCount(5);
-  await page.keyboard.press("ControlOrMeta+s");
+  await page.keyboard.press(`${mod}+s`);
   expect(await ipc.calls("historySaveAs")).toEqual([[[7, 6, 5, 4, 3]]]);
   await page.keyboard.press("Delete");
   await expect(page.getByRole("alertdialog")).toContainText("Delete 5 captures?");
@@ -202,13 +203,18 @@ test("multi-select with Cmd+click and Shift+click for bulk delete and save", asy
   await expect(history.cards).toHaveCount(2);
 });
 
-test("E opens an image in the editor; errors show as an alert", async ({ page, history, ipc }) => {
+test("E opens an image in the editor; errors show as an alert", async ({
+  page,
+  history,
+  ipc,
+  mod,
+}) => {
   await history.open();
   await history.card("11:00").locator(".hcard-main").click();
   await page.keyboard.press("e");
   expect(await ipc.calls("historyOpenInEditor")).toEqual([[7]]);
   await ipc.failNext("historyCopy", "The file of this capture is missing.");
-  await page.keyboard.press("ControlOrMeta+c");
+  await page.keyboard.press(`${mod}+c`);
   await expect(page.getByRole("alert")).toHaveText("The file of this capture is missing.");
 });
 
@@ -237,17 +243,18 @@ test("selected items are deleted together from the selection bar or the hover ba
   page,
   history,
   ipc,
+  mod,
 }) => {
   await history.open();
   await history.card("11:00").locator(".hcard-main").click();
   await history
     .card("09:15")
     .locator(".hcard-main")
-    .click({ modifiers: ["ControlOrMeta"] });
+    .click({ modifiers: [mod] });
   await history
     .card("22:00")
     .locator(".hcard-main")
-    .click({ modifiers: ["ControlOrMeta"] });
+    .click({ modifiers: [mod] });
   const bar = page.getByRole("toolbar", { name: "Selected captures" });
   await expect(bar).toContainText("3 selected");
   await bar.getByRole("button", { name: "Delete 3" }).click();
@@ -275,7 +282,7 @@ test("selected items are deleted together from the selection bar or the hover ba
     .card("09:00")
     .last()
     .locator(".hcard-main")
-    .click({ modifiers: ["ControlOrMeta"] });
+    .click({ modifiers: [mod] });
   await page.getByRole("button", { name: "Deselect" }).click();
   await expect(page.locator(".hcard[data-selected]")).toHaveCount(0);
 });

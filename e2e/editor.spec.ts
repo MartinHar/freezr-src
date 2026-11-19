@@ -19,7 +19,7 @@ test("every toolbar button has a tooltip; tools show their shortcut", async ({
   // On the bar: five fixed tools and the slot (Blur until another is picked).
   for (const [name, key] of [
     ["Arrow", "A"],
-    ["Rectangle", "R"],
+    ["Highlighter", "H"],
     ["Text", "T"],
     ["Numbered step", "N"],
     ["Pen", "P"],
@@ -32,7 +32,7 @@ test("every toolbar button has a tooltip; tools show their shortcut", async ({
   const menu = page.getByRole("menu", { name: "More tools" });
   for (const [name, key] of [
     ["Ellipse", "O"],
-    ["Highlighter", "H"],
+    ["Rectangle", "R"],
     ["Redact", "X"],
     ["Ruler", "M"],
     ["Color picker", "I"],
@@ -356,11 +356,12 @@ test("the size slider can be dragged, and scrolling over it changes the size", a
 test("the overlay explains how to start, and the hint goes away once a region is selected", async ({
   page,
   overlay,
+  mac,
 }) => {
   await overlay.open();
   const hint = page.getByTestId("select-hint");
   await expect(hint).toHaveText(
-    "Drag to select an area · ⌘A whole screen · Esc cancel · ? all shortcuts",
+    `Drag to select an area · ${mac ? "⌘A" : "Ctrl+A"} whole screen · Esc cancel · ? all shortcuts`,
   );
   await page.mouse.move(100, 100);
   await page.mouse.down();

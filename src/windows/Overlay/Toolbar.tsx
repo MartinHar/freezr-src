@@ -124,8 +124,8 @@ function IconButton({
 }
 
 /** Always on the bar. The sixth slot shows one of FLEX (Blur until another is picked). */
-const FIXED: Tool[] = ["arrow", "rect", "text", "step", "pen"];
-const FLEX: Tool[] = ["blur", "ellipse", "highlighter", "redact", "ruler", "picker"];
+const FIXED: Tool[] = ["arrow", "highlighter", "text", "step", "pen"];
+const FLEX: Tool[] = ["blur", "ellipse", "rect", "redact", "ruler", "picker"];
 
 type Open = "color" | "size" | "more" | "save" | null;
 

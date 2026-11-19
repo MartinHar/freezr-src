@@ -42,7 +42,7 @@ test("overlay toolbar: Tab reaches every tool, then Copy and Save, with a focus 
   // Left to right as on screen: tools, More, options, then the primary actions.
   expect(names.slice(0, 7)).toEqual([
     "Arrow",
-    "Rectangle",
+    "Highlighter",
     "Text",
     "Numbered step",
     "Pen",
@@ -103,9 +103,9 @@ test("Enter on a focused toolbar button presses the button, it does not place", 
   await overlay.open();
   await page.keyboard.press("ControlOrMeta+a");
   await expect(overlay.editor).toBeVisible();
-  const rect = toolbar.button("Rectangle");
-  await rect.focus();
+  const highlighter = toolbar.button("Highlighter");
+  await highlighter.focus();
   await page.keyboard.press("Enter");
-  await expect(rect).toHaveAttribute("aria-pressed", "true");
+  await expect(highlighter).toHaveAttribute("aria-pressed", "true");
   await expect(overlay.annotations).toHaveAttribute("data-count", "0");
 });

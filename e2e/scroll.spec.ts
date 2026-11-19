@@ -1,4 +1,4 @@
-import { expect, LEFT, REGION, TALL, tallColor, test, TOP } from "./support/fixtures";
+import { expect, REGION, TALL, tallColor, test, TOP } from "./support/fixtures";
 
 // Scrolling capture (step 07). Viewport 1280 x 800 at device scale 2.
 // `/?view=scroll-editor` opens the editor window with a tall fixture of
@@ -52,8 +52,6 @@ test("the view scrolls and an annotation lands where it was drawn", async ({
   await expect.poll(async () => (await scrollEditor.scrollPos()).top).toBeGreaterThan(1000);
   // The plain wheel scrolls; it does not change the zoom.
   await expect(scrollEditor.zoomValue).toHaveText("100%");
-  const { left, top } = await scrollEditor.scrollPos();
-
   await page.keyboard.press("x"); // redact: a solid black box
   await overlay.drag([440, 300], [540, 400]);
   await page.keyboard.press("ControlOrMeta+c");
@@ -61,9 +59,11 @@ test("the view scrolls and an annotation lands where it was drawn", async ({
   const [info] = (await ipc.calls("copyImage"))[0] as [{ width: number; height: number }];
   expect(info).toMatchObject(TALL);
 
-  // Centre of the drag in device pixels of the image.
-  const cx = Math.round((490 - LEFT + left) * 2);
-  const cy = Math.round((350 - TOP + top) * 2);
+  // Centre of the drag in device pixels of the image, measured from where the
+  // image is on screen (classic scrollbars on Linux shift it a little).
+  const editor = (await overlay.editor.boundingBox())!;
+  const cx = Math.round((490 - editor.x) * 2);
+  const cy = Math.round((350 - editor.y) * 2);
   expect(await ipc.exportedPixel(cx, cy)).toEqual([0, 0, 0, 255]);
   // Just outside the box the image is untouched.
   const below = cy + 110;
