@@ -1,6 +1,13 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
-export const SETTINGS_SECTIONS = ["Shortcuts", "Saving", "Recording", "History", "Advanced"];
+export const SETTINGS_SECTIONS = [
+  "Shortcuts",
+  "Toolbar",
+  "Saving",
+  "Recording",
+  "History",
+  "Advanced",
+];
 
 /** Main window, Settings tab. */
 export class SettingsPage {

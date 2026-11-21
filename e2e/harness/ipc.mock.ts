@@ -9,6 +9,7 @@ import type {
   OverlayTimings,
   RawImage,
   Settings,
+  ToolbarStyle,
   SettingsPatch,
 } from "../../src/lib/ipc";
 
@@ -54,7 +55,26 @@ function fixture(): string {
   }
   return URL.createObjectURL(new Blob([bytes]));
 }
-const FRAME_URL = fixture();
+let FRAME_URL = fixture();
+
+/**
+ * `?frame=<url>`: use a picture as the frozen frame instead of the fixture
+ * (README screenshot, e2e/readme-shot.spec.ts). It is scaled to the window.
+ * `capture-ready` waits until it is loaded.
+ */
+async function pictureFrame(url: string): Promise<string> {
+  const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(bitmap, 0, 0, width, height);
+  return URL.createObjectURL(new Blob([ctx.getImageData(0, 0, width, height).data]));
+}
+const pictureUrl = new URLSearchParams(location.search).get("frame");
+const frameLoaded: Promise<void> = pictureUrl
+  ? pictureFrame(pictureUrl).then((url) => void (FRAME_URL = url))
+  : Promise.resolve();
 
 window.__ipc = {
   calls: [],
@@ -90,7 +110,7 @@ export async function getFrozenFrame(): Promise<FrameMeta | null> {
 
 export async function onWindowEvent<T>(event: string, handler: (payload: T) => void) {
   handlers.set(event, handler as Handler);
-  if (event === "capture-ready") setTimeout(() => handler(META as T), 0);
+  if (event === "capture-ready") void frameLoaded.then(() => handler(META as T));
   // Like Tauri, unlisten removes only this listener (StrictMode mounts twice).
   return () => {
     if (handlers.get(event) === handler) handlers.delete(event);
@@ -131,7 +151,13 @@ const settings: Settings = {
     retention: "days30",
   },
   recording: { fps: 12, maxSeconds: 60, maxWidth: 1280 },
-  annotation: { tools: {}, includeRulersInExport: true },
+  annotation: {
+    tools: {},
+    includeRulersInExport: true,
+    // `?toolbar=arc|radial` picks a toolbar style; the bar (island) by default.
+    toolbarStyle:
+      (new URLSearchParams(location.search).get("toolbar") as ToolbarStyle | null) ?? "island",
+  },
   advanced: { showDockIcon: false, debugLatencyOverlay: false },
 };
 
@@ -143,6 +169,7 @@ export async function getSettings(): Promise<Settings> {
 export async function setSettings(patch: SettingsPatch): Promise<Settings> {
   record("setSettings", patch);
   if (patch.history) Object.assign(settings.history, patch.history);
+  if (patch.annotation) Object.assign(settings.annotation, patch.annotation);
   return structuredClone(settings);
 }
 
@@ -547,4 +574,13 @@ export async function historyOpenInEditor(id: number) {
 
 export async function historyStartDrag(id: number) {
   await historyCall("historyStartDrag", id);
+}
+
+export async function appVersion(): Promise<string> {
+  record("appVersion");
+  return "0.1.0";
+}
+
+export async function openReleasesPage() {
+  record("openReleasesPage");
 }

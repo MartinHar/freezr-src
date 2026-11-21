@@ -7,3 +7,4 @@ docs
 *.md
 playwright-report
 test-results
+THIRD_PARTY_LICENSES.md

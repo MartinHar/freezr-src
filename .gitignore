@@ -33,3 +33,11 @@ test-results
 
 # TypeScript build info
 *.tsbuildinfo
+
+# Private working notes and design mock-ups (kept locally, never published)
+/CLAUDE.md
+/docs/PROGRESS.md
+/docs/SPEC.md
+/docs/steps/
+/docs/start-session.txt
+/freezr-*.html

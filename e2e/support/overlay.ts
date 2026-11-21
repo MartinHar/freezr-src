@@ -24,8 +24,9 @@ export class OverlayPage {
     this.toolbar = new Toolbar(page);
   }
 
-  async open() {
-    await this.page.goto("/");
+  /** `toolbar` picks the toolbar style (Settings → Toolbar); the bar by default. */
+  async open(toolbar?: "arc" | "radial" | "island") {
+    await this.page.goto(toolbar ? `/?toolbar=${toolbar}` : "/");
     await expect(this.selectionLayer).toBeVisible();
   }
 

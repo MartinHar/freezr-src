@@ -8,6 +8,13 @@ import {
   placeLoupe,
   placePopover,
   placeToolbar,
+  placeArc,
+  placeRadial,
+  tipSide,
+  ARC_REACH,
+  HUB_RADIUS,
+  RADIAL_RADIUS,
+  type RingPlacement,
 } from "./placement";
 import type { Rect } from "./selection";
 
@@ -174,5 +181,116 @@ describe("placePopover", () => {
     const tall = { width: 400, height: 2000 };
     expect(placePopover(anchor(600, 700), tall, VIEW, "below").side).toBe("above");
     expect(placePopover(anchor(600, 100), tall, VIEW, "above").side).toBe("below");
+  });
+});
+
+/** Space the radial disc takes. */
+function radialRect(p: RingPlacement): Rect {
+  const r = RADIAL_RADIUS;
+  return { x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r };
+}
+
+/** Space the arc takes: the round button plus the half ring on its open side. */
+function arcRect(p: RingPlacement): Rect {
+  const [reach, hub] = [ARC_REACH, HUB_RADIUS];
+  switch (p.side) {
+    case "down":
+      return { x: p.x - reach, y: p.y - hub, width: 2 * reach, height: hub + reach };
+    case "right":
+      return { x: p.x - hub, y: p.y - reach, width: hub + reach, height: 2 * reach };
+    case "left":
+      return { x: p.x - reach, y: p.y - reach, width: hub + reach, height: 2 * reach };
+    default: // up, inside
+      return { x: p.x - reach, y: p.y - reach, width: 2 * reach, height: hub + reach };
+  }
+}
+
+describe("placeRadial", () => {
+  it("sits right of the selection, near its bottom corner", () => {
+    const sel = { x: 200, y: 200, width: 600, height: 400 };
+    const p = placeRadial(sel, VIEW);
+    expect(p.side).toBe("right");
+    expect(p.x - RADIAL_RADIUS).toBe(sel.x + sel.width + GAP);
+    expect(p.y + RADIAL_RADIUS).toBe(sel.y + sel.height);
+    expect(overlaps(radialRect(p), sel)).toBe(false);
+  });
+
+  it("goes left, then below, then above when there is no room", () => {
+    const left = { x: 400, y: 200, width: 1000, height: 400 };
+    expect(placeRadial(left, VIEW).side).toBe("left");
+    const below = { x: 100, y: 100, width: 1300, height: 400 };
+    expect(placeRadial(below, VIEW).side).toBe("down");
+    const above = { x: 100, y: 400, width: 1300, height: 480 };
+    expect(placeRadial(above, VIEW).side).toBe("up");
+    for (const sel of [left, below, above]) {
+      const r = radialRect(placeRadial(sel, VIEW));
+      expect(overlaps(r, sel)).toBe(false);
+      expect(onScreen(r)).toBe(true);
+    }
+  });
+
+  it("goes inside the bottom-right corner of a full-screen selection, on screen", () => {
+    const sel = { x: 0, y: 0, width: VIEW.width, height: VIEW.height };
+    const p = placeRadial(sel, VIEW);
+    expect(p.side).toBe("inside");
+    expect(onScreen(radialRect(p))).toBe(true);
+  });
+
+  it("stays on screen next to a selection at the top edge", () => {
+    const sel = { x: 100, y: 0, width: 300, height: 40 };
+    const r = radialRect(placeRadial(sel, VIEW));
+    expect(r.y).toBeGreaterThanOrEqual(MARGIN);
+    expect(onScreen(r)).toBe(true);
+  });
+});
+
+describe("placeArc", () => {
+  it("opens below, centred on the selection", () => {
+    const sel = { x: 300, y: 100, width: 600, height: 300 };
+    const p = placeArc(sel, VIEW);
+    expect(p).toEqual({ x: 600, y: 400 + GAP + HUB_RADIUS, side: "down" });
+    expect(overlaps(arcRect(p), sel)).toBe(false);
+  });
+
+  it("opens above, right or left when below is full", () => {
+    const cases: [Rect, string][] = [
+      [{ x: 300, y: 400, width: 600, height: 420 }, "up"],
+      [{ x: 100, y: 80, width: 900, height: 760 }, "right"],
+      [{ x: 400, y: 80, width: 1000, height: 760 }, "left"],
+    ];
+    for (const [sel, side] of cases) {
+      const p = placeArc(sel, VIEW);
+      expect(p.side).toBe(side);
+      expect(overlaps(arcRect(p), sel)).toBe(false);
+      expect(onScreen(arcRect(p))).toBe(true);
+    }
+  });
+
+  it("goes inside the bottom edge of a full-screen selection and stays on screen", () => {
+    const sel = { x: 0, y: 0, width: VIEW.width, height: VIEW.height };
+    const p = placeArc(sel, VIEW);
+    expect(p.side).toBe("inside");
+    expect(onScreen(arcRect(p))).toBe(true);
+  });
+
+  it("keeps the ring on screen for a small selection near a corner", () => {
+    const sel = { x: 1380, y: 20, width: 50, height: 40 };
+    expect(onScreen(arcRect(placeArc(sel, VIEW)))).toBe(true);
+  });
+});
+
+describe("tipSide (ring tooltips)", () => {
+  it("points outward from the round button", () => {
+    expect(tipSide(90).v).toBe("below"); // under the button
+    expect(tipSide(-90).v).toBe("above");
+    expect(tipSide(18).v).toBe("below");
+    expect(tipSide(-18).v).toBe("above");
+  });
+
+  it("grows inward on the far left and right, centred in the middle", () => {
+    expect(tipSide(166).h).toBe("start");
+    expect(tipSide(-162).h).toBe("start");
+    expect(tipSide(14).h).toBe("end");
+    expect(tipSide(90).h).toBe("center");
   });
 });

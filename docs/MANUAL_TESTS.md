@@ -2,7 +2,7 @@
 
 These are the checks that automated tests cannot cover: the OS, real displays, real hardware and other apps. Run them before every release, and after any change to capture, overlay, hotkeys, permissions, clipboard or recording.
 
-Each check has an action and an expected result. Mark it ✅ pass, ❌ fail (write what happened), or — when it can't be run (for example, no second monitor). Record the result in `docs/PROGRESS.md` under the current step, with the date, the OS version and the build.
+Each check has an action and an expected result. Mark it ✅ pass, ❌ fail (write what happened), or — when it can't be run (for example, no second monitor). Note the date, the OS version and the build with your results.
 
 Default shortcuts are listed below. If you changed them, use your own.
 

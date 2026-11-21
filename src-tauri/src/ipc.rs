@@ -168,6 +168,22 @@ pub fn open_screen_recording_settings(app: AppHandle) -> Result<(), String> {
     }
 }
 
+/// The project's GitHub Releases page (Settings → Advanced). Fixed: the
+/// frontend cannot open other addresses through this command.
+pub const RELEASES_URL: &str = "https://github.com/MartinHar/freezr/releases";
+
+/// Open the Releases page in the default browser. Freezr itself makes no
+/// network request; it never checks for updates.
+#[tauri::command]
+pub fn open_releases_page(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(RELEASES_URL, None::<&str>)
+        .map_err(|e| {
+            format!("Freezr could not open your browser. The releases are at {RELEASES_URL} ({e})")
+        })
+}
+
 #[cfg(target_os = "macos")]
 mod macos_settings {
     use objc2::msg_send;

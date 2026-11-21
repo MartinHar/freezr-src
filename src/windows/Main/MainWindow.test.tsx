@@ -25,7 +25,7 @@ async function getSettingsValue(): Promise<Settings> {
     },
     history: { enabled: true, retention: "days30" },
     recording: { fps: 12, maxSeconds: 60, maxWidth: 1280 },
-    annotation: { tools: {}, includeRulersInExport: true },
+    annotation: { tools: {}, includeRulersInExport: true, toolbarStyle: "island" },
     advanced: { showDockIcon: false, debugLatencyOverlay: false },
   };
 }
@@ -41,6 +41,8 @@ vi.mock("../../lib/ipc", () => ({
   pauseHotkeys: vi.fn(async () => {}),
   defaultSaveFolder: vi.fn(async () => "/Users/me/Pictures/Freezr"),
   pickFolder: vi.fn(async () => null),
+  appVersion: vi.fn(async () => "0.1.0"),
+  openReleasesPage: vi.fn(async () => {}),
   setSettings: vi.fn(async (patch: Partial<Settings>) => ({
     ...(await getSettingsValue()),
     advanced: { showDockIcon: false, debugLatencyOverlay: true, ...patch.advanced },
@@ -77,7 +79,7 @@ describe("MainWindow", () => {
     await user.click(screen.getByRole("tab", { name: "Settings" }));
     expect(screen.getByRole("heading", { name: "Shortcuts" })).toBeInTheDocument();
     const sections = within(screen.getByRole("tablist", { name: "Settings sections" }));
-    for (const name of ["Shortcuts", "Saving", "Recording", "History", "Advanced"]) {
+    for (const name of ["Shortcuts", "Toolbar", "Saving", "Recording", "History", "Advanced"]) {
       expect(sections.getByRole("tab", { name })).toBeInTheDocument();
     }
     // One section at a time.
@@ -131,6 +133,16 @@ describe("MainWindow", () => {
     expect(box).not.toBeChecked();
     await user.click(box);
     expect(ipc.setSettings).toHaveBeenCalledWith({ advanced: { debugLatencyOverlay: true } });
+  });
+
+  it("shows the version in Settings → Advanced and opens the Releases page", async () => {
+    const user = userEvent.setup();
+    render(<MainWindow />);
+    await user.click(screen.getByRole("tab", { name: "Settings" }));
+    await user.click(screen.getByRole("tab", { name: "Advanced" }));
+    expect(await screen.findByTestId("app-version")).toHaveTextContent("Freezr 0.1.0");
+    await user.click(screen.getByRole("button", { name: "Releases on GitHub" }));
+    expect(ipc.openReleasesPage).toHaveBeenCalledTimes(1);
   });
 });
 

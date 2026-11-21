@@ -1,5 +1,5 @@
 //! Windows capture with Windows.Graphics.Capture (via `windows-capture`).
-//! Requires Windows 10 1903+. Untested on real hardware (see PROGRESS.md).
+//! Requires Windows 10 1903+. Untested on real hardware (see the README's platform status).
 
 use std::sync::mpsc;
 use std::time::Duration;

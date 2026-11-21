@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to Freezr. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - unreleased
+
+First public release.
+
+### Added
+
+- Global hotkeys (changeable): capture an area, scrolling capture, record a GIF, open History.
+- Screen freeze on capture, on every display, with pixel-exact area selection, a magnifier,
+  keyboard nudging and ⌘A / Ctrl+A for the whole screen.
+- Annotation tools: arrow, rectangle, ellipse, pen, highlighter, text, numbered steps, blur,
+  redaction, pixel ruler and colour picker, with undo / redo and a 40-colour palette.
+- Three toolbar styles: Arc fan (default), Radial bloom and Island (Settings → Toolbar).
+- Copy and save as PNG or JPG (quality setting), Save as…, optional standard size for Retina
+  captures. Exported images are sRGB.
+- Scrolling capture that stitches a long page while you scroll, with an editor window.
+- GIF recording of an area with a countdown, frame-rate, length and width limits.
+- History of recent captures with date search, preview, copy, save, edit again, delete with
+  undo, and recent captures in the menu bar / tray menu.
+- Settings for shortcuts, toolbar, saving, recording, history, Dock icon and the version.
+- Keyboard shortcut sheet (`?`), welcome window and Screen Recording permission guide.
+
+### Known limitations
+
+- macOS builds are not notarized by Apple and Windows builds are not code-signed; see the
+  README for how to open them.
+- Windows builds are tested automatically but not yet on a real Windows PC.
+- No Windows on ARM build yet.

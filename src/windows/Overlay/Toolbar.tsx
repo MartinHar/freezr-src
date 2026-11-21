@@ -12,50 +12,27 @@ import { placePopover, type PopoverSide } from "../../overlay/placement";
 import {
   Check,
   ChevronDown,
-  Circle,
   Copy,
   Download,
-  EyeOff,
   FolderDown,
-  Grid3x3,
-  Hash,
-  Highlighter,
   MoreHorizontal,
-  MoveUpRight,
-  Pencil,
-  Pipette,
   Redo2,
-  Ruler,
   ScrollText,
   Video,
-  Square,
-  Type,
   Undo2,
+  X,
 } from "lucide-react";
 import type { ToolStyle } from "../../lib/ipc";
 import { PALETTE, sizeOf, sizeProp, sizeRange, toolInfo, type SizeRange } from "../../editor/tools";
 import type { Tool } from "../../editor/types";
-
-const ICONS: Record<Tool, ReactNode> = {
-  arrow: <MoveUpRight size={18} />,
-  rect: <Square size={18} />,
-  ellipse: <Circle size={18} />,
-  pen: <Pencil size={18} />,
-  highlighter: <Highlighter size={18} />,
-  text: <Type size={18} />,
-  step: <Hash size={18} />,
-  blur: <Grid3x3 size={18} />,
-  redact: <EyeOff size={18} />,
-  ruler: <Ruler size={18} />,
-  picker: <Pipette size={18} />,
-};
+import { FIXED, FLEX, ICONS, MORPH_MS, useCollapse, useCopied, usePopovers } from "./toolbarState";
 
 export interface PickedColor {
   hex: string;
   rgb: [number, number, number];
 }
 
-interface Props {
+export interface ToolbarProps {
   tool: Tool;
   style: ToolStyle;
   isMac: boolean;
@@ -84,12 +61,20 @@ interface Props {
   recordShortcut?: string;
   /** Changes after each successful copy: the Copy button shows "Copied". */
   copiedAt?: number;
+}
+
+interface Props extends ToolbarProps {
   left: number;
   top: number;
   side: string;
+  /**
+   * Island style (Settings → Toolbar): a round button at the left end
+   * collapses the bar into a circle and stretches it out again.
+   */
+  island?: boolean;
 }
 
-function IconButton({
+export function IconButton({
   label,
   shortcut,
   pressed,
@@ -123,11 +108,40 @@ function IconButton({
   );
 }
 
-/** Always on the bar. The sixth slot shows one of FLEX (Blur until another is picked). */
-const FIXED: Tool[] = ["arrow", "highlighter", "text", "step", "pen"];
-const FLEX: Tool[] = ["blur", "ellipse", "rect", "redact", "ruler", "picker"];
-
-type Open = "color" | "size" | "more" | "save" | null;
+/** Round button that opens / closes a collapsible toolbar. Closed, it shows the tool. */
+export function HubButton({
+  tool,
+  expanded,
+  className,
+  style,
+  onClick,
+}: {
+  tool: Tool;
+  expanded: boolean;
+  className?: string;
+  style?: CSSProperties;
+  onClick: () => void;
+}) {
+  const label = expanded ? "Hide tools" : "Show tools";
+  return (
+    <button
+      type="button"
+      className={className ? `tb-hub ${className}` : "tb-hub"}
+      style={style}
+      aria-label={label}
+      aria-expanded={expanded}
+      data-tooltip={`${label} · ${toolInfo(tool).label}`}
+      onClick={onClick}
+    >
+      <span className="tb-hub-tool" aria-hidden="true">
+        {ICONS[tool]}
+      </span>
+      <span className="tb-hub-close" aria-hidden="true">
+        <X size={18} />
+      </span>
+    </button>
+  );
+}
 
 /**
  * Annotation toolbar (SPEC §4a, version B of the toolbar ideas): five fixed
@@ -140,40 +154,12 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
   const prop = sizeProp(tool);
   const range = sizeRange(tool);
   const size = sizeOf(tool, style);
-  const [open, setOpen] = useState<Open>(null);
-  // Each time a popover opens, slider moves merge into one undo step.
-  const [gesture, setGesture] = useState(0);
+  const { open, setOpen, toggle, gesture } = usePopovers();
+  const collapse = useCollapse(MORPH_MS);
   const [slot, setSlot] = useState<Tool>(FLEX.includes(tool) ? tool : "blur");
   const [showKeys, setShowKeys] = useState(false);
   const [warm, setWarm] = useState(false);
   const warmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  function toggle(which: Exclude<Open, null>) {
-    setOpen((o) => (o === which ? null : which));
-    setGesture((g) => g + 1);
-  }
-
-  // Close the popover on Esc (before the editor sees the key) or a click elsewhere.
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        setOpen(null);
-      }
-    }
-    function onDown(e: PointerEvent) {
-      if (!(e.target as Element | null)?.closest?.(".tb-popover, .tb-popover-anchor"))
-        setOpen(null);
-    }
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("pointerdown", onDown, true);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("pointerdown", onDown, true);
-    };
-  }, [open]);
 
   // Holding ⌥ / Alt shows each tool's letter on its button.
   useEffect(() => {
@@ -214,17 +200,9 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
   }, [tool, slot]);
 
   // "Copied" for 1.2 s after a successful copy (the button keeps its width).
-  const [copied, setCopied] = useState(false);
-  const [lastCopiedAt, setLastCopiedAt] = useState(props.copiedAt);
-  if (lastCopiedAt !== props.copiedAt) {
-    setLastCopiedAt(props.copiedAt);
-    if (props.copiedAt) setCopied(true);
-  }
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1200);
-    return () => clearTimeout(t);
-  }, [copied, props.copiedAt]);
+  const copied = useCopied(props.copiedAt);
+  const island = Boolean(props.island);
+  const hidden = island && collapse.phase === "closed";
 
   const mod = isMac ? "⌘" : "Ctrl+";
   const shift = isMac ? "⇧" : "Shift+";
@@ -256,10 +234,16 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
   return (
     <div
       ref={ref}
-      className={["toolbar", showKeys ? "tb-show-keys" : "", warm ? "tb-warm" : ""].join(" ")}
+      className={[
+        "toolbar",
+        island ? "tb-island" : "",
+        showKeys ? "tb-show-keys" : "",
+        warm ? "tb-warm" : "",
+      ].join(" ")}
       role="toolbar"
       aria-label="Annotation tools"
       data-side={props.side}
+      data-phase={island ? collapse.phase : undefined}
       style={{ left: props.left, top: props.top }}
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
@@ -276,7 +260,22 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
         setWarm(false);
       }}
     >
-      <div className="tb-group tb-tools" ref={toolsRef}>
+      {island && (
+        <HubButton
+          tool={tool}
+          expanded={collapse.expanded}
+          onClick={() => {
+            setOpen(null);
+            collapse.setExpanded(!collapse.expanded);
+          }}
+        />
+      )}
+      <div
+        className="tb-group tb-tools"
+        ref={toolsRef}
+        inert={hidden}
+        aria-hidden={hidden || undefined}
+      >
         {indicator && (
           <span
             className={indicator.ready ? "tb-indicator tb-indicator-ready" : "tb-indicator"}
@@ -347,7 +346,12 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
         options.fontSize ||
         tool === "ruler" ||
         tool === "picker") && (
-        <div className="tb-group tb-options" aria-label={`${toolInfo(tool).label} options`}>
+        <div
+          className="tb-group tb-options"
+          aria-label={`${toolInfo(tool).label} options`}
+          inert={hidden}
+          aria-hidden={hidden || undefined}
+        >
           {options.color && (
             <ColorControl
               color={style.color}
@@ -392,7 +396,7 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
 
       {/* Rule 1: Undo / Redo appear once there is something to undo. */}
       {showHistory && (
-        <div className="tb-group tb-history">
+        <div className="tb-group tb-history" inert={hidden} aria-hidden={hidden || undefined}>
           <IconButton
             label="Undo"
             shortcut={`${mod}Z`}
@@ -412,7 +416,7 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
         </div>
       )}
 
-      <div className="tb-group tb-actions">
+      <div className="tb-group tb-actions" inert={hidden} aria-hidden={hidden || undefined}>
         <button
           type="button"
           className={copied ? "tb-button tb-primary tb-copied" : "tb-button tb-primary"}
@@ -486,7 +490,7 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
  * Menu under (or over) its toolbar button. Focus moves to the first item;
  * ↑ / ↓ move between items, Esc closes (handled by the toolbar).
  */
-function Menu({
+export function Menu({
   label,
   side,
   onClose,
@@ -545,7 +549,7 @@ function Menu({
   );
 }
 
-function MenuItem({
+export function MenuItem({
   icon,
   label,
   shortcut,
@@ -574,7 +578,7 @@ function MenuItem({
   );
 }
 
-function ColorControl({
+export function ColorControl({
   color,
   open,
   side,
@@ -640,7 +644,7 @@ function ColorControl({
   );
 }
 
-function SizeControl({
+export function SizeControl({
   value,
   range,
   open,

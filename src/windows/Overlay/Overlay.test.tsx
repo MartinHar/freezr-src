@@ -14,7 +14,7 @@ vi.mock("../../lib/ipc", () => ({
   claimSelection: vi.fn(async () => {}),
   getSettings: vi.fn(async () => ({
     shortcuts: { captureScrolling: "Alt+Shift+S" },
-    annotation: { tools: {}, includeRulersInExport: true },
+    annotation: { tools: {}, includeRulersInExport: true, toolbarStyle: "island" },
   })),
   startScrollingCapture: vi.fn(async () => {}),
   startRecording: vi.fn(async () => {}),

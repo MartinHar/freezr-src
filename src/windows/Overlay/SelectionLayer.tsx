@@ -241,7 +241,7 @@ export function SelectionLayer({
   function onPointerUp() {
     if (drag && (drag.kind !== "create" || drag.moved) && selection) {
       setSelection(finalize(selection, frame));
-      // Martin 2026-11-18: the toolbar appears on mouse-up, no Enter needed.
+      // The toolbar appears on mouse-up, no Enter needed.
       if (intent === "edit") setPhase("editing");
     }
     setDrag(null);

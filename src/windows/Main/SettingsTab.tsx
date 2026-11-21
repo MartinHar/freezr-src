@@ -1,14 +1,22 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Keyboard } from "lucide-react";
-import { setSettings, type Settings, type SettingsPatch } from "../../lib/ipc";
+import {
+  appVersion,
+  openReleasesPage,
+  setSettings,
+  type Settings,
+  type SettingsPatch,
+} from "../../lib/ipc";
 import { detectPlatform } from "../../lib/shortcut";
 import { HistorySettings } from "./HistorySettings";
 import { RecordingSettings } from "./RecordingSettings";
 import { SavingSettings } from "./SavingSettings";
 import { SettingRow, Switch } from "./SettingRow";
 import { ShortcutSettings } from "./ShortcutSettings";
+import { ToolbarSettings } from "./ToolbarSettings";
 
-export type SettingsSection = "shortcuts" | "saving" | "recording" | "history" | "advanced";
+export type SettingsSection =
+  "shortcuts" | "toolbar" | "saving" | "recording" | "history" | "advanced";
 
 const SECTIONS: { id: SettingsSection; label: string; description: string }[] = [
   {
@@ -17,13 +25,22 @@ const SECTIONS: { id: SettingsSection; label: string; description: string }[] = 
     description: "Click a shortcut, then press the new key combination.",
   },
   {
+    id: "toolbar",
+    label: "Toolbar",
+    description: "How the tools open next to your selection.",
+  },
+  {
     id: "saving",
     label: "Saving",
     description: "Where Save puts your captures, and in which format.",
   },
   { id: "recording", label: "Recording", description: "Frame rate and limits for GIF recordings." },
   { id: "history", label: "History", description: "How long Freezr keeps your recent captures." },
-  { id: "advanced", label: "Advanced", description: "Dock icon and diagnostic options." },
+  {
+    id: "advanced",
+    label: "Advanced",
+    description: "Dock icon, diagnostic options and the app version.",
+  },
 ];
 
 interface Props {
@@ -35,8 +52,8 @@ interface Props {
 }
 
 /**
- * Settings: one section at a time (Shortcuts, Saving, Recording, History,
- * Advanced), so each fits the window without scrolling (SPEC §4a rule 8).
+ * Settings: one section at a time (Shortcuts, Toolbar, Saving, Recording,
+ * History, Advanced), so each fits the window without scrolling (SPEC §4a rule 8).
  */
 export function SettingsTab({ settings, onSettingsChanged, onShowShortcuts }: Props) {
   const [section, setSection] = useState<SettingsSection>("shortcuts");
@@ -105,6 +122,9 @@ export function SettingsTab({ settings, onSettingsChanged, onShowShortcuts }: Pr
             </button>
           </>
         )}
+        {section === "toolbar" && settings && (
+          <ToolbarSettings settings={settings} onChanged={onSettingsChanged} />
+        )}
         {section === "saving" && settings && (
           <SavingSettings settings={settings} onChanged={onSettingsChanged} />
         )}
@@ -124,7 +144,14 @@ export function SettingsTab({ settings, onSettingsChanged, onShowShortcuts }: Pr
 
 function AdvancedSettings({ settings, onChanged }: { settings: Settings; onChanged?: () => void }) {
   const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState<string | null>(null);
   const mac = detectPlatform() === "mac";
+
+  useEffect(() => {
+    appVersion()
+      .then(setVersion)
+      .catch((err) => console.error("Could not read the app version", err));
+  }, []);
 
   async function update(patch: SettingsPatch["advanced"]) {
     try {
@@ -164,6 +191,23 @@ function AdvancedSettings({ settings, onChanged }: { settings: Settings; onChang
             checked={settings.advanced.debugLatencyOverlay}
             onChange={(debugLatencyOverlay) => void update({ debugLatencyOverlay })}
           />
+        </SettingRow>
+        <SettingRow
+          id="advanced-version"
+          label="Version"
+          hint={
+            <span data-testid="app-version">
+              Freezr {version ?? "…"}. Freezr never checks for updates by itself.
+            </span>
+          }
+        >
+          <button
+            type="button"
+            className="button-secondary"
+            onClick={() => openReleasesPage().catch((err) => setError(String(err)))}
+          >
+            Releases on GitHub
+          </button>
         </SettingRow>
       </div>
       {error && (

@@ -79,6 +79,11 @@
   --dur-1: 90ms;
   --dur-2: 160ms;
   --dur-3: 240ms;
+  /* Toolbar open / close (Settings → Toolbar styles). */
+  --dur-4: 320ms;
+  --dur-5: 480ms;
+  --ease-in: cubic-bezier(0.5, 0, 0.75, 0);
+  --ease-soft: cubic-bezier(0.32, 0.72, 0, 1);
   --shadow-dialog: 0 12px 40px rgba(0, 0, 0, 0.3);
 }
 
@@ -147,6 +152,7 @@ html[data-window="scroll-editor"],
 html[data-window="scroll-panel"],
 html[data-window="rec-control"],
 .toolbar,
+.ring,
 .sheet-dark,
 .main-toast {
   --focus: var(--chrome-accent);
@@ -1913,16 +1919,20 @@ html[data-window="toast"] body {
 
 /* Tooltips in the toolbar: 400 ms on the first hover, then at once along the
    bar ("warm"); keyboard focus shows them at once. */
-.toolbar [data-tooltip]:hover::after {
+.toolbar [data-tooltip]:hover::after,
+.ring [data-tooltip]:hover::after {
   animation: tb-tip-in var(--dur-2) var(--ease-out) 400ms both;
 }
 
 .toolbar.tb-warm [data-tooltip]:hover::after,
-.toolbar [data-tooltip]:focus-visible::after {
+.toolbar [data-tooltip]:focus-visible::after,
+.ring.tb-warm [data-tooltip]:hover::after,
+.ring [data-tooltip]:focus-visible::after {
   animation-delay: 0ms;
 }
 
-.toolbar [aria-expanded="true"][data-tooltip]::after {
+.toolbar [aria-expanded="true"][data-tooltip]::after,
+.ring [aria-expanded="true"][data-tooltip]::after {
   display: none;
 }
 
@@ -2599,4 +2609,481 @@ html[data-window="scroll-editor"] body {
 .sheet-row kbd {
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------------------
+   Toolbar styles (Settings → Toolbar): a round button that opens the tools.
+   Island stretches into the bar; Radial and Arc open a ring around it.
+   Every animation is off with reduce motion (rule at the top).
+   ------------------------------------------------------------------------ */
+
+.tb-hub {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--chrome-text);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    scale var(--dur-2) var(--ease-spring);
+}
+
+.tb-hub:hover {
+  background: var(--chrome-hover);
+}
+
+.tb-hub:active {
+  scale: 0.92;
+}
+
+.tb-hub > span {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  transition:
+    opacity var(--dur-2) var(--ease-out),
+    rotate var(--dur-3) var(--ease-spring),
+    scale var(--dur-3) var(--ease-spring);
+}
+
+.tb-hub-close {
+  opacity: 0;
+  rotate: -90deg;
+  scale: 0.5;
+}
+
+.tb-hub[aria-expanded="true"] .tb-hub-tool {
+  opacity: 0;
+  rotate: 90deg;
+  scale: 0.5;
+}
+
+.tb-hub[aria-expanded="true"] .tb-hub-close {
+  opacity: 1;
+  rotate: 0deg;
+  scale: 1;
+}
+
+/* Island: the bar is clipped to a 40 px circle around its round button and
+   stretches out from it. The morph replaces the bar's usual entrance. */
+.tb-island {
+  animation-name: none;
+}
+
+.tb-island[data-phase="opening"] {
+  animation: tb-island-open var(--dur-5) var(--ease-soft) both;
+}
+
+.tb-island[data-phase="closing"] {
+  animation: tb-island-close var(--dur-4) var(--ease-soft) both;
+}
+
+.tb-island[data-phase="closed"] {
+  clip-path: inset(0 calc(100% - 40px) 0 0 round 20px);
+}
+
+.tb-island[data-phase="opening"] > .tb-group {
+  animation: tb-island-item var(--dur-4) var(--ease-out) both;
+  animation-delay: 80ms;
+}
+
+.tb-island[data-phase="opening"] > .tb-group:nth-child(3) {
+  animation-delay: 140ms;
+}
+
+.tb-island[data-phase="opening"] > .tb-group:nth-child(4) {
+  animation-delay: 200ms;
+}
+
+.tb-island[data-phase="opening"] > .tb-group:nth-child(n + 5) {
+  animation-delay: 260ms;
+}
+
+@keyframes tb-island-open {
+  from {
+    clip-path: inset(0 calc(100% - 40px) 0 0 round 20px);
+  }
+  45% {
+    scale: 1 0.94;
+  }
+  to {
+    clip-path: inset(0 0 0 0 round var(--radius));
+  }
+}
+
+@keyframes tb-island-close {
+  from {
+    clip-path: inset(0 0 0 0 round var(--radius));
+  }
+  to {
+    clip-path: inset(0 calc(100% - 40px) 0 0 round 20px);
+  }
+}
+
+@keyframes tb-island-item {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+    translate: -8px 0;
+  }
+}
+
+/* Radial and Arc: everything is placed around the centre of the round button. */
+@property --ring-a {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --ring-r {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --ring-k {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+.ring {
+  position: absolute;
+  width: 0;
+  height: 0;
+  color: var(--chrome-text);
+  font: var(--text-md)/1 var(--font);
+  white-space: nowrap;
+  cursor: default;
+}
+
+.ring-hub {
+  position: absolute;
+  left: -20px;
+  top: -20px;
+  z-index: 2;
+  width: 40px;
+  height: 40px;
+  background: var(--chrome-bg);
+  box-shadow: var(--chrome-shadow);
+  animation: ring-pop var(--dur-3) var(--ease-spring) both;
+}
+
+.ring-hub:hover {
+  background: var(--chrome-raised);
+}
+
+@keyframes ring-pop {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+
+/* Radial bloom: a 180 px disc grows out of the round button. */
+.ring-disc {
+  position: absolute;
+  left: -90px;
+  top: -90px;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  background: var(--chrome-bg);
+  box-shadow: var(--chrome-shadow);
+  opacity: 0;
+  scale: 0.22;
+  pointer-events: none;
+  transition:
+    scale var(--dur-3) var(--ease-in),
+    opacity var(--dur-2) var(--ease-out) var(--dur-1);
+}
+
+.ring:is([data-phase="opening"], [data-phase="open"]) .ring-disc {
+  opacity: 1;
+  scale: 1;
+  transition:
+    scale var(--dur-5) var(--ease-spring),
+    opacity var(--dur-1) var(--ease-out);
+}
+
+/* Arc fan: a half ring draws itself out from the middle in both directions. */
+.ring-band {
+  position: absolute;
+  left: -140px;
+  top: -140px;
+  width: 280px;
+  height: 280px;
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.4));
+}
+
+.ring-band circle {
+  fill: none;
+  stroke: var(--chrome-bg);
+  stroke-width: 48;
+  stroke-linecap: round;
+  stroke-dasharray: 22 100;
+  stroke-dashoffset: 22;
+  transition: stroke-dashoffset var(--dur-3) var(--ease-in);
+}
+
+.ring:is([data-phase="opening"], [data-phase="open"]) .ring-band circle {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset var(--dur-5) var(--ease-soft);
+}
+
+/* Each button sits on a zero-size anchor that is turned to its angle and
+   pushed out along it. Closed: at the round button (radial) or the middle of
+   the arc (arc), small and hidden. */
+.ring-item.tb-popover-anchor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  width: 0;
+  height: 0;
+  --ring-a: var(--ta);
+  --ring-r: 0px;
+  --ring-k: 0.4;
+  opacity: 0;
+  transform-origin: 0 0;
+  transform: rotate(var(--ring-a)) translateX(var(--ring-r)) rotate(calc(-1 * var(--ring-a)))
+    scale(var(--ring-k));
+  transition:
+    --ring-a var(--dur-3) var(--ease-in),
+    --ring-r var(--dur-3) var(--ease-in),
+    --ring-k var(--dur-3) var(--ease-in),
+    opacity var(--dur-2) var(--ease-out) var(--dur-1);
+}
+
+.ring-arc .ring-item.tb-popover-anchor {
+  --ring-a: var(--centre);
+  --ring-r: 24px;
+}
+
+.ring:is([data-phase="opening"], [data-phase="open"]) .ring-item.tb-popover-anchor {
+  --ring-a: var(--ta);
+  --ring-r: var(--tr);
+  --ring-k: 1;
+  opacity: 1;
+  transition:
+    --ring-a var(--dur-5) var(--ease-soft) calc(var(--i) * 24ms),
+    --ring-r var(--dur-5) var(--ease-spring) calc(var(--i) * 24ms),
+    --ring-k var(--dur-4) var(--ease-spring) calc(var(--i) * 24ms),
+    opacity var(--dur-2) var(--ease-out) calc(var(--i) * 24ms);
+}
+
+.ring-item > .tb-button {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.ring-radial .ring-item > .tb-button {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+}
+
+.ring-item > .tb-primary {
+  box-shadow: var(--chrome-shadow);
+}
+
+.ring-item > .tb-popover[data-side="below"] {
+  top: 26px;
+}
+
+.ring-item > .tb-popover[data-side="above"] {
+  bottom: 26px;
+}
+
+/* Options pill: the picked tool's colour, size and Redo, beside the button. */
+.ring-pill {
+  position: absolute;
+  top: -20px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--chrome-bg);
+  box-shadow: var(--chrome-shadow);
+  transform-origin: left center;
+  animation: ring-pop var(--dur-3) var(--ease-spring) both;
+}
+
+.ring-pill[data-place="right"] {
+  left: 28px;
+}
+
+.ring-pill[data-place="left"] {
+  right: 28px;
+  transform-origin: right center;
+}
+
+/* Settings → Toolbar: three style cards with a small picture each. */
+.toolbar-styles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.toolbar-style {
+  position: relative;
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out);
+}
+
+.toolbar-style:hover {
+  border-color: var(--border-strong);
+}
+
+.toolbar-style:has(input:checked) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.toolbar-style:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The radio stays for keyboard and screen readers; the card shows the state. */
+.toolbar-style input {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.toolbar-style-label {
+  font-weight: 600;
+}
+
+.toolbar-style-hint {
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  line-height: 1.4;
+}
+
+.toolbar-styles-note {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.tsp {
+  width: 100%;
+  height: auto;
+  margin-bottom: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.tsp-sel {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-dasharray: 3 2;
+}
+
+.tsp-band {
+  fill: none;
+  stroke: var(--chrome-bg);
+  stroke-width: 14;
+  stroke-linecap: round;
+}
+
+.tsp-disc {
+  fill: var(--chrome-bg);
+}
+
+.tsp-dot {
+  fill: var(--chrome-text-soft);
+}
+
+.tsp-hub {
+  fill: var(--chrome-accent);
+}
+
+.tsp-primary {
+  fill: var(--accent-strong);
+}
+
+@media (max-width: 700px) {
+  .toolbar-styles {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Ring tooltips (they were once drawn under the next buttons). Each
+   button sits on its own transformed layer, so the hovered or focused one is
+   lifted above the others, the round button and the pill. */
+.ring-item.tb-popover-anchor:hover,
+.ring-item.tb-popover-anchor:focus-within {
+  z-index: 4;
+}
+
+.ring-pill {
+  z-index: 3;
+}
+
+/* Outward from the round button: below the lower buttons, above the upper ones. */
+.ring-item[data-tip-v="below"] [data-tooltip]:hover::after,
+.ring-item[data-tip-v="below"] [data-tooltip]:focus-visible::after,
+.ring[data-tip="below"] > .ring-hub[data-tooltip]:hover::after,
+.ring[data-tip="below"] > .ring-hub[data-tooltip]:focus-visible::after,
+.ring[data-tip="below"] > .ring-pill [data-tooltip]:hover::after,
+.ring[data-tip="below"] > .ring-pill [data-tooltip]:focus-visible::after {
+  top: calc(100% + var(--space-2));
+  bottom: auto;
+}
+
+/* Far left / right of the ring: the tooltip grows inward, never off screen. */
+.ring-item[data-tip-h="start"] [data-tooltip]:hover::after,
+.ring-item[data-tip-h="start"] [data-tooltip]:focus-visible::after {
+  left: 0;
+  right: auto;
+  transform: none;
+}
+
+.ring-item[data-tip-h="end"] [data-tooltip]:hover::after,
+.ring-item[data-tip-h="end"] [data-tooltip]:focus-visible::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+/* Same dark as the ring: a hairline edge keeps the tooltip readable on it. */
+.ring [data-tooltip]:hover::after,
+.ring [data-tooltip]:focus-visible::after {
+  box-shadow:
+    0 0 0 1px var(--chrome-border),
+    var(--chrome-shadow);
 }

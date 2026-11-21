@@ -40,6 +40,8 @@ pub struct Annotation {
     pub tools: BTreeMap<String, ToolStyle>,
     /// Whether rulers are drawn into exported images (SPEC F8).
     pub include_rulers_in_export: bool,
+    /// How the overlay toolbar looks and opens (Settings → Toolbar).
+    pub toolbar_style: ToolbarStyle,
 }
 
 impl Default for Annotation {
@@ -47,8 +49,22 @@ impl Default for Annotation {
         Self {
             tools: BTreeMap::new(),
             include_rulers_in_export: true,
+            toolbar_style: ToolbarStyle::default(),
         }
     }
+}
+
+/// Overlay toolbar style. The scrolling-capture editor always uses the bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolbarStyle {
+    /// Round button; the tools open in a small ring around it.
+    Radial,
+    /// Round button that stretches into the toolbar bar.
+    Island,
+    /// Round button; the tools fan out on a half ring away from the selection.
+    #[default]
+    Arc,
 }
 
 /// Global hotkeys in Tauri accelerator syntax (for example `CmdOrCtrl+Shift+X`).
@@ -291,5 +307,35 @@ mod tests {
             .merged(&json!({ "recording": { "fps": "fast" } }))
             .unwrap_err();
         assert!(err.starts_with("Invalid settings"));
+    }
+
+    #[test]
+    fn toolbar_style_defaults_to_arc_and_accepts_the_three_styles() {
+        assert_eq!(
+            Settings::default().annotation.toolbar_style,
+            ToolbarStyle::Arc
+        );
+        // Files written before the setting existed get the default.
+        let old = Settings::from_stored(Some(json!({ "annotation": { "tools": {} } })));
+        assert_eq!(old.annotation.toolbar_style, ToolbarStyle::Arc);
+        for (name, style) in [
+            ("radial", ToolbarStyle::Radial),
+            ("island", ToolbarStyle::Island),
+            ("arc", ToolbarStyle::Arc),
+        ] {
+            let s = Settings::default()
+                .merged(&json!({ "annotation": { "toolbarStyle": name } }))
+                .unwrap();
+            assert_eq!(s.annotation.toolbar_style, style);
+            assert_eq!(
+                serde_json::to_value(&s).unwrap()["annotation"]["toolbarStyle"],
+                name
+            );
+        }
+        assert!(
+            Settings::default()
+                .merged(&json!({ "annotation": { "toolbarStyle": "round" } }))
+                .is_err()
+        );
     }
 }

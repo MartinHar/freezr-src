@@ -193,6 +193,7 @@ pub fn run() {
             ipc::overlay_painted,
             ipc::open_screen_recording_settings,
             ipc::restart_app,
+            ipc::open_releases_page,
             ipc::screen_permission,
             ipc::request_screen_permission,
             ipc::close_window,

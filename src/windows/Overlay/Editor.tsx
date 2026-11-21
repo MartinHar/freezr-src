@@ -53,7 +53,8 @@ import { placeToolbar } from "../../overlay/placement";
 import { cursorFor, toDevice } from "../../overlay/selection";
 import { useOverlay } from "./context";
 import { Loupe } from "./Loupe";
-import { Toolbar, type PickedColor } from "./Toolbar";
+import { RingToolbar } from "./RingToolbar";
+import { Toolbar, type PickedColor, type ToolbarProps } from "./Toolbar";
 
 /** Hit slack and handle size, in CSS pixels. */
 const HIT = 5;
@@ -166,6 +167,9 @@ export function Editor({
   // Saved settings (they may arrive after the editor opened) plus changes made now.
   const styles = { ...services.annotation?.tools, ...localStyles };
   const includeRulers = rulerOverride ?? services.annotation?.includeRulersInExport ?? true;
+  // Settings → Toolbar. The docked toolbar (scrolling capture window) is always the bar.
+  const toolbarStyle = docked ? "bar" : (services.annotation?.toolbarStyle ?? "arc");
+  const ring = toolbarStyle === "radial" || toolbarStyle === "arc" ? toolbarStyle : null;
   const style = styleOf(tool, styles);
   const objects = doc.objects;
   const selected = objects.find((o) => o.id === selectedId) ?? null;
@@ -240,7 +244,7 @@ export function Editor({
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [ring]);
 
   // --- Styles -----------------------------------------------------------------
 
@@ -736,6 +740,50 @@ export function Editor({
         y: Math.max(0, Math.min(Math.floor(cursorPixel.y), frame.height - 1)),
       }
     : null;
+  const toolbarProps: ToolbarProps = {
+    tool,
+    style: shownStyle,
+    isMac: services.isMac,
+    canUndo: canUndo(doc),
+    canRedo: canRedo(doc),
+    includeRulers,
+    picked,
+    onTool: chooseTool,
+    onStyle: changeStyle,
+    onUndo: () => {
+      setSelectedId(null);
+      setDoc(undo);
+    },
+    onRedo: () => {
+      setSelectedId(null);
+      setDoc(redo);
+    },
+    onIncludeRulers: (v) => {
+      setRulerOverride(v);
+      services.setIncludeRulers(v);
+    },
+    onCopy: () => void output("copy"),
+    onSave: () => void output("save"),
+    onSaveAs: () => void output("saveAs"),
+    busy,
+    copiedAt,
+    onScrollCapture:
+      !docked && services.startScroll
+        ? () => {
+            commitText();
+            services.startScroll?.(selection);
+          }
+        : undefined,
+    scrollShortcut: services.scrollShortcut,
+    onRecord:
+      !docked && services.startRecord
+        ? () => {
+            commitText();
+            services.startRecord?.(selection);
+          }
+        : undefined,
+    recordShortcut: services.recordShortcut,
+  };
   // In document mode the toolbar and loupe live outside the zoomed view.
   const floating = (node: React.ReactNode) => (docked ? createPortal(node, document.body) : node);
   const cssSize = docked ? { width: frame.width / scale, height: frame.height / scale } : null;
@@ -800,56 +848,18 @@ export function Editor({
         pixel &&
         floating(<Loupe cursor={cursor} pixel={pixel} source={pixelSource} viewport={viewport} />)}
       {floating(
-        <Toolbar
-          ref={toolbarRef}
-          tool={tool}
-          style={shownStyle}
-          isMac={services.isMac}
-          canUndo={canUndo(doc)}
-          canRedo={canRedo(doc)}
-          includeRulers={includeRulers}
-          picked={picked}
-          onTool={chooseTool}
-          onStyle={changeStyle}
-          onUndo={() => {
-            setSelectedId(null);
-            setDoc(undo);
-          }}
-          onRedo={() => {
-            setSelectedId(null);
-            setDoc(redo);
-          }}
-          onIncludeRulers={(v) => {
-            setRulerOverride(v);
-            services.setIncludeRulers(v);
-          }}
-          onCopy={() => void output("copy")}
-          onSave={() => void output("save")}
-          onSaveAs={() => void output("saveAs")}
-          busy={busy}
-          copiedAt={copiedAt}
-          left={tb.x}
-          top={tb.y}
-          side={tb.side}
-          onScrollCapture={
-            !docked && services.startScroll
-              ? () => {
-                  commitText();
-                  services.startScroll?.(selection);
-                }
-              : undefined
-          }
-          scrollShortcut={services.scrollShortcut}
-          onRecord={
-            !docked && services.startRecord
-              ? () => {
-                  commitText();
-                  services.startRecord?.(selection);
-                }
-              : undefined
-          }
-          recordShortcut={services.recordShortcut}
-        />,
+        ring ? (
+          <RingToolbar {...toolbarProps} shape={ring} selection={cssSel} viewport={viewport} />
+        ) : (
+          <Toolbar
+            ref={toolbarRef}
+            {...toolbarProps}
+            island={toolbarStyle === "island"}
+            left={tb.x}
+            top={tb.y}
+            side={tb.side}
+          />
+        ),
       )}
     </div>
   );

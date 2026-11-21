@@ -39,8 +39,10 @@ test("overlay toolbar: Tab reaches every tool, then Copy and Save, with a focus 
   await overlay.openEditor();
   const count = await toolbar.root.getByRole("button").count();
   const names = await walk(page, count + 2);
-  // Left to right as on screen: tools, More, options, then the primary actions.
-  expect(names.slice(0, 7)).toEqual([
+  // Left to right as on screen: the round button (Island style), tools, More,
+  // options, then the primary actions.
+  expect(names.slice(0, 8)).toEqual([
+    "Hide tools",
     "Arrow",
     "Highlighter",
     "Text",

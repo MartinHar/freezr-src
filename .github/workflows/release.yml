@@ -25,8 +25,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A tag must match the version in package.json, Cargo.toml and
+  # tauri.conf.json (set them with `node scripts/bump-version.mjs <version>`).
+  version:
+    name: Check version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node scripts/bump-version.mjs --check
+      - name: Tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          app="$(node -p "require('./package.json').version")"
+          if [ "${TAG#v}" != "$app" ]; then
+            echo "::error::Tag $TAG does not match the app version $app. Run: node scripts/bump-version.mjs ${TAG#v}"
+            exit 1
+          fi
+
   build:
     name: Build (${{ matrix.name }})
+    needs: version
     strategy:
       fail-fast: false
       matrix:

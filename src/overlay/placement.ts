@@ -117,3 +117,95 @@ export function placePopover(
   const x = clamp(centred, MARGIN, viewport.width - popover.width - MARGIN);
   return { side, shiftX: x - centred };
 }
+
+/** Radial toolbar: radius of the disc around the round button (180 px wide). */
+export const RADIAL_RADIUS = 90;
+/** Arc toolbar: how far the half ring reaches from the round button. */
+export const ARC_REACH = 128;
+/** Radius of the round button (40 px). */
+export const HUB_RADIUS = 20;
+
+/** Which way the arc opens, away from the selection. */
+export type ArcDirection = "down" | "up" | "right" | "left";
+
+export interface RingPlacement {
+  /** Centre of the round button. */
+  x: number;
+  y: number;
+  /** Arc: the side it opens to. Radial: the side of the selection it sits on. */
+  side: ArcDirection | "inside";
+}
+
+/**
+ * Radial toolbar (Settings → Toolbar): the round button with its 180 px disc
+ * goes right of the selection, near the bottom corner (where Copy / Save
+ * usually are), else left, below, above; inside the bottom-right corner only
+ * when nothing else fits. The disc never covers the selection otherwise.
+ */
+export function placeRadial(selection: Rect, viewport: Size): RingPlacement {
+  const r = RADIAL_RADIUS;
+  const right = selection.x + selection.width;
+  const bottom = selection.y + selection.height;
+  const cy = clamp(bottom - r, r + MARGIN, viewport.height - r - MARGIN);
+  const cx = clamp(right - r, r + MARGIN, viewport.width - r - MARGIN);
+  if (right + GAP + 2 * r + MARGIN <= viewport.width)
+    return { x: right + GAP + r, y: cy, side: "right" };
+  if (selection.x - GAP - 2 * r >= MARGIN) return { x: selection.x - GAP - r, y: cy, side: "left" };
+  if (bottom + GAP + 2 * r + MARGIN <= viewport.height)
+    return { x: cx, y: bottom + GAP + r, side: "down" };
+  if (selection.y - GAP - 2 * r >= MARGIN) return { x: cx, y: selection.y - GAP - r, side: "up" };
+  return {
+    x: clamp(right - GAP - r, r + MARGIN, viewport.width - r - MARGIN),
+    y: clamp(bottom - GAP - r, r + MARGIN, viewport.height - r - MARGIN),
+    side: "inside",
+  };
+}
+
+/**
+ * Arc toolbar (Settings → Toolbar): the round button sits just outside the
+ * selection and the half ring opens away from it: below (centred on the
+ * selection) by default, else above, right, left. When the selection fills
+ * the screen it goes inside the bottom edge and opens upward.
+ */
+export function placeArc(selection: Rect, viewport: Size): RingPlacement {
+  const reach = ARC_REACH;
+  const hub = HUB_RADIUS;
+  const right = selection.x + selection.width;
+  const bottom = selection.y + selection.height;
+  const cx = clamp(
+    selection.x + selection.width / 2,
+    reach + MARGIN,
+    viewport.width - reach - MARGIN,
+  );
+  const cy = clamp(
+    selection.y + selection.height / 2,
+    reach + MARGIN,
+    viewport.height - reach - MARGIN,
+  );
+  if (bottom + GAP + hub + reach + MARGIN <= viewport.height)
+    return { x: cx, y: bottom + GAP + hub, side: "down" };
+  if (selection.y - GAP - hub - reach >= MARGIN)
+    return { x: cx, y: selection.y - GAP - hub, side: "up" };
+  if (right + GAP + hub + reach + MARGIN <= viewport.width)
+    return { x: right + GAP + hub, y: cy, side: "right" };
+  if (selection.x - GAP - hub - reach >= MARGIN)
+    return { x: selection.x - GAP - hub, y: cy, side: "left" };
+  return {
+    x: cx,
+    y: clamp(bottom - GAP - hub, reach + MARGIN, viewport.height - hub - MARGIN),
+    side: "inside",
+  };
+}
+
+/**
+ * Where a ring button's tooltip goes: outward from the round button (below
+ * the lower buttons, above the upper ones), and for buttons on the far left or
+ * right of the ring it grows inward, so it never leaves the screen.
+ */
+export function tipSide(angle: number): { v: "above" | "below"; h: "start" | "center" | "end" } {
+  const rad = (angle * Math.PI) / 180;
+  const v = Math.sin(rad) > 0.05 ? "below" : "above";
+  const cos = Math.cos(rad);
+  const h = cos < -0.5 ? "start" : cos > 0.5 ? "end" : "center";
+  return { v, h };
+}

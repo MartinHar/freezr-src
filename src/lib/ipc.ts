@@ -1,11 +1,14 @@
 // Typed wrappers around Tauri IPC. All frontend code talks to Rust through this
 // file only, so tests can replace it with `vi.mock("../lib/ipc")`.
+import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 export type ImageFormat = "png" | "jpg";
 export type HistoryRetention = "days7" | "days30" | "last100" | "forever";
+/** Overlay toolbar style (Settings → Toolbar). */
+export type ToolbarStyle = "radial" | "island" | "arc";
 
 export interface Settings {
   shortcuts: {
@@ -41,6 +44,7 @@ export interface Settings {
     /** Last-used style per tool, in logical pixels. */
     tools: Partial<Record<string, ToolStyle>>;
     includeRulersInExport: boolean;
+    toolbarStyle: ToolbarStyle;
   };
   advanced: {
     showDockIcon: boolean;
@@ -184,6 +188,16 @@ export function overlayPainted(
 /** The overlay could not show its frame: Rust cancels and shows the error. */
 export function overlayFailed(message: string): Promise<void> {
   return invoke<void>("overlay_failed", { message });
+}
+
+/** The app version (shared by package.json, Cargo.toml and tauri.conf.json). */
+export function appVersion(): Promise<string> {
+  return getVersion();
+}
+
+/** Open the GitHub Releases page in the browser (a fixed address, set in Rust). */
+export function openReleasesPage(): Promise<void> {
+  return invoke<void>("open_releases_page");
 }
 
 export function openScreenRecordingSettings(): Promise<void> {

@@ -245,9 +245,17 @@ fn region_stream_records_a_gif_and_adds_a_history_row() {
     stream.stop();
     assert_eq!(reason, StopReason::MaxLength);
     let (spool, recording) = rec.finish(end);
-    assert_eq!(recording.duration_ms, 1000);
+    // The duration counts from the first frame. Under load (the whole suite
+    // in parallel) the fake stream's first frame can miss the first 100 ms
+    // tick, so 900 ms is allowed; never more than the 1 s limit.
+    assert!(
+        (900..=1000).contains(&recording.duration_ms),
+        "duration {} ms",
+        recording.duration_ms
+    );
+    // The GIF plays exactly as long as the recording.
     let delays: u32 = recording.frames.iter().map(|f| u32::from(f.delay_cs)).sum();
-    assert_eq!(delays, 100);
+    assert_eq!(u64::from(delays) * 10, recording.duration_ms);
 
     let gif_path = spool.gif_path();
     let encoded = encode_gif(

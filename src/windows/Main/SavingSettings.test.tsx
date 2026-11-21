@@ -25,7 +25,7 @@ function settings(saving: Partial<Settings["saving"]> = {}): Settings {
     },
     history: { enabled: true, retention: "days30" },
     recording: { fps: 12, maxSeconds: 60, maxWidth: 1280 },
-    annotation: { tools: {}, includeRulersInExport: true },
+    annotation: { tools: {}, includeRulersInExport: true, toolbarStyle: "island" },
     advanced: { showDockIcon: false, debugLatencyOverlay: false },
   };
 }
