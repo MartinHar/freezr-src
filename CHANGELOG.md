@@ -6,6 +6,11 @@ All notable changes to Freezr. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-rc.1] - 2026-11-21
+
+Release candidate for 0.1.0, to test the release process and the installers. Same
+features as 0.1.0 below.
+
 ## [0.1.0] - unreleased
 
 First public release.
