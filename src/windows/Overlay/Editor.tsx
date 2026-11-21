@@ -390,9 +390,9 @@ export function Editor({
   // --- Output (copy / save) ------------------------------------------------------
 
   // Latest values for window key handlers and async output.
-  const keyState = useRef({ selectedId, textEdit, tool, doc, includeRulers });
+  const keyState = useRef({ selectedId, textEdit, tool, doc, includeRulers, docked });
   useEffect(() => {
-    keyState.current = { selectedId, textEdit, tool, doc, includeRulers };
+    keyState.current = { selectedId, textEdit, tool, doc, includeRulers, docked };
   });
 
   /** The objects to export, including text that is still being typed. */
@@ -644,6 +644,15 @@ export function Editor({
         }
         return; // the text field handles every other key
       }
+      // Scrolling-capture editor window: Esc first deselects, so it does not
+      // close the window (and lose the stitched image) by accident. In the
+      // overlay, Esc cancels the capture at once (Martin's change).
+      if (e.key === "Escape" && selectedId && keyState.current.docked) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setSelectedId(null);
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       if (mod && !e.altKey && (key === "c" || key === "s")) {
@@ -651,12 +660,6 @@ export function Editor({
         e.stopImmediatePropagation();
         if (e.repeat) return;
         void outputRef.current(key === "c" ? "copy" : e.shiftKey ? "saveAs" : "save");
-        return;
-      }
-      if (e.key === "Escape" && selectedId) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        setSelectedId(null);
         return;
       }
       if (mod && e.key.toLowerCase() === "z") {

@@ -210,16 +210,15 @@ test("the color picker copies the hex of the frozen-frame pixel", async ({
   await expect(page.getByRole("status")).toContainText("Copied #DCC83C");
 });
 
-test("Esc deselects first, then goes back to adjusting the selection", async ({
+test("Esc cancels the capture in one press, even with an annotation selected", async ({
   page,
   overlay,
+  ipc,
 }) => {
   await overlay.openEditor();
   await overlay.drag([200, 200], [400, 300]); // new arrow is selected
   await page.keyboard.press("Escape");
-  await expect(overlay.selectionLayer).toHaveAttribute("data-phase", "editing");
-  await page.keyboard.press("Escape");
-  await expect(overlay.selectionLayer).toHaveAttribute("data-phase", "selecting");
+  expect(await ipc.count("cancelCapture")).toBe(1);
 });
 
 test("the colour palette sets and remembers a tool colour", async ({

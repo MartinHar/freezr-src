@@ -34,7 +34,7 @@ test("the loupe shows coordinates while dragging and hides after", async ({ page
   await expect(page.getByTestId("loupe-coordinates")).toHaveCount(0);
 });
 
-test("handles resize and dragging inside moves", async ({ page, overlay }) => {
+test("handles resize the selection", async ({ page, overlay }) => {
   await overlay.open();
   await overlay.drag([100, 100], [400, 300]);
 
@@ -46,18 +46,13 @@ test("handles resize and dragging inside moves", async ({ page, overlay }) => {
   // Left edge handle (midpoint).
   await overlay.drag([100, 225], [50, 225]);
   expect(await overlay.selectionRect()).toEqual({ x: 100, y: 200, width: 900, height: 500 });
-
-  // Move from the inside (Esc hides the toolbar first; inside it would draw).
-  await page.keyboard.press("Escape");
-  await overlay.drag([300, 200], [320, 230]);
-  expect(await overlay.selectionRect()).toEqual({ x: 140, y: 260, width: 900, height: 500 });
 });
 
-test("a selection cannot leave the display", async ({ page, overlay }) => {
+test("a selection cannot leave the display", async ({ overlay }) => {
   await overlay.open();
   await overlay.drag([100, 100], [400, 300]);
-  await page.keyboard.press("Escape");
-  await overlay.drag([250, 200], [2000, 2000]);
+  // Bottom-right handle dragged far past the screen edge.
+  await overlay.drag([400, 300], [2000, 2000]);
   const r = await overlay.selectionRect();
   expect(r.x + r.width).toBe(2560);
   expect(r.y + r.height).toBe(1600);
@@ -83,29 +78,22 @@ test("Cmd/Ctrl+A selects the whole display", async ({ page, overlay }) => {
   await expect(page.getByTestId("selection-label")).toHaveText("2560 × 1600");
 });
 
-test("Esc hides the toolbar, then clears the selection, then cancels", async ({
+test("Esc cancels the capture in one press, with the toolbar up or before selecting", async ({
   page,
   overlay,
   ipc,
 }) => {
   await overlay.open();
   await overlay.drag([100, 100], [400, 300]);
-
-  await page.keyboard.press("Escape");
-  await expect(overlay.selectionLayer).toHaveAttribute("data-phase", "selecting");
-  await page.keyboard.press("Escape");
-  await expect(overlay.selection).toHaveCount(0);
-  expect(await ipc.count("cancelCapture")).toBe(0);
-
   await page.keyboard.press("Escape");
   expect(await ipc.count("cancelCapture")).toBe(1);
+
+  await overlay.open();
+  await page.keyboard.press("Escape");
+  expect(await ipc.count("cancelCapture")).toBe(1); // new page: counted afresh
 });
 
-test("mouse-up shows the toolbar below; Esc goes back to selecting", async ({
-  page,
-  overlay,
-  toolbar,
-}) => {
+test("mouse-up shows the toolbar below the selection", async ({ overlay, toolbar }) => {
   await overlay.open();
   await overlay.drag([100, 100], [400, 300]);
 
@@ -116,14 +104,9 @@ test("mouse-up shows the toolbar below; Esc goes back to selecting", async ({
   expect(box.y).toBeGreaterThanOrEqual(300);
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(1280);
-
-  await page.keyboard.press("Escape");
-  await expect(overlay.selectionLayer).toHaveAttribute("data-phase", "selecting");
-  await expect(toolbar.root).toHaveCount(0);
-  expect(await overlay.selectionRect()).toEqual({ x: 200, y: 200, width: 600, height: 400 });
 });
 
-test("with the toolbar up, the handles still resize; Esc then drag inside moves it", async ({
+test("with the toolbar up, the handles still resize and the arrows still move it", async ({
   page,
   overlay,
   toolbar,
@@ -138,10 +121,9 @@ test("with the toolbar up, the handles still resize; Esc then drag inside moves 
   expect(await overlay.selectionRect()).toEqual({ x: 200, y: 200, width: 800, height: 500 });
   await expect(overlay.annotations).toHaveAttribute("data-count", "0");
 
-  await page.keyboard.press("Escape");
-  await overlay.drag([250, 200], [300, 250]); // inside: move
-  expect(await overlay.selectionRect()).toEqual({ x: 300, y: 300, width: 800, height: 500 });
-  await expect(toolbar.root).toBeVisible(); // back on mouse-up
+  await page.keyboard.press("Shift+ArrowRight");
+  expect(await overlay.selectionRect()).toEqual({ x: 210, y: 200, width: 800, height: 500 });
+  await expect(toolbar.root).toBeVisible();
 });
 
 test("the toolbar goes above a selection at the bottom and stays on screen", async ({

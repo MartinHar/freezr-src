@@ -74,17 +74,49 @@ for (const shape of ["arc", "radial"] as const) {
   });
 }
 
-test("arc: Esc closes the ring first, then backs out as before", async ({
+test("arc: Esc cancels the capture in one press, ring open or closed", async ({
   page,
   overlay,
   toolbar,
+  ipc,
 }) => {
   await overlay.open("arc");
   await overlay.drag(SELECTION.from, SELECTION.to);
   await expect(toolbar.root).toHaveAttribute("data-phase", "open");
   await page.keyboard.press("Escape");
+  expect(await ipc.count("cancelCapture")).toBe(1);
+
+  // Ring closed after a tool pick: still one press.
+  await overlay.open("arc");
+  await overlay.drag(SELECTION.from, SELECTION.to);
+  await toolbar.button("Pen").click();
   await expect(toolbar.root).toHaveAttribute("data-phase", "closed");
-  await expect(overlay.selection).toBeVisible();
+  await page.keyboard.press("Escape");
+  expect(await ipc.count("cancelCapture")).toBe(1);
+});
+
+test("Esc closes an open menu first, and finishes a text being typed", async ({
+  page,
+  overlay,
+  toolbar,
+  ipc,
+}) => {
+  await overlay.open("arc");
+  await overlay.drag(SELECTION.from, SELECTION.to);
+  await toolbar.more.click();
+  await expect(page.getByRole("menu", { name: "More tools" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "More tools" })).toHaveCount(0);
+  expect(await ipc.count("cancelCapture")).toBe(0);
+
+  await page.keyboard.press("t");
+  await page.mouse.click(300, 250);
+  await page.keyboard.type("Note");
+  await page.keyboard.press("Escape");
+  await expect(overlay.annotations).toHaveAttribute("data-types", "text");
+  expect(await ipc.count("cancelCapture")).toBe(0);
+  await page.keyboard.press("Escape");
+  expect(await ipc.count("cancelCapture")).toBe(1);
 });
 
 test("arc: Save as… and the other tools are in More", async ({ page, overlay, toolbar, ipc }) => {

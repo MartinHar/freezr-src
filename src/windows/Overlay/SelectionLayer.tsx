@@ -153,13 +153,11 @@ export function SelectionLayer({
     function onKeyDown(event: KeyboardEvent) {
       const { selection, phase, onCancel, intent, services } = state.current;
       const key = event.key;
+      // Martin's change: Esc always cancels the capture and returns to the
+      // screen, in one press (typing a text and open popovers handle Esc first).
       if (key === "Escape") {
         event.preventDefault();
-        if (phase === "editing") setPhase("selecting");
-        else if (selection) {
-          setSelection(null);
-          setDocState(emptyDoc());
-        } else onCancel();
+        onCancel();
         return;
       }
       const step = event.shiftKey ? 10 : 1;

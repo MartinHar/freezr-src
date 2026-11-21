@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
   Check,
   Copy,
@@ -111,21 +111,6 @@ export function RingToolbar(props: Props) {
     setOpen(null);
     if (FLEX.includes(tool)) setSlot(tool);
   }
-
-  // Esc closes the open ring first (one level back, SPEC §4a rule 7); an open
-  // popover handles Esc itself.
-  const { expanded, setExpanded } = ring;
-  useEffect(() => {
-    if (!expanded || open) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      setExpanded(false);
-    }
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [expanded, open, setExpanded]);
 
   const mod = isMac ? "⌘" : "Ctrl+";
   const shift = isMac ? "⇧" : "Shift+";

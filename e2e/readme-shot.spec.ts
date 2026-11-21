@@ -60,7 +60,6 @@ test("README screenshot", async ({ page, overlay, toolbar }) => {
   await m.click(note.x, note.y);
   await page.keyboard.type("Shipping not added: total should be $56.00");
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape"); // deselect the text, so the arrow drag cannot move it
   await page.keyboard.press("a");
   // From just after the note (starting on it would select it) to the total.
   await drag([note.x + 560, note.y + 8], [value.x - 10, value.y + value.height / 2 + 4]);
