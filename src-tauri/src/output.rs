@@ -14,7 +14,6 @@ use chrono::NaiveDateTime;
 use image::ExtendedColorType;
 use image::ImageEncoder;
 use image::codecs::jpeg::JpegEncoder;
-use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 
 use crate::settings::ImageFormat;
 
@@ -200,7 +199,9 @@ pub fn unique_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
         .expect("a free name exists")
 }
 
-/// Encode as PNG (fast compression; opaque images as RGB) or JPG.
+/// Encode as PNG (fast compression; opaque images as RGB; marked as sRGB)
+/// or JPG (no colour marker: viewers treat untagged JPG as sRGB).
+/// The pixels are sRGB on every platform (macOS converts at capture).
 pub fn encode(
     image: &RgbaImage,
     format: ImageFormat,
@@ -209,20 +210,39 @@ pub fn encode(
     let mut out = Cursor::new(Vec::new());
     let (w, h) = (image.width, image.height);
     let result = match format {
-        ImageFormat::Png => {
-            let encoder =
-                PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Adaptive);
-            if image.is_opaque() {
-                encoder.write_image(&image.to_rgb(), w, h, ExtendedColorType::Rgb8)
-            } else {
-                encoder.write_image(&image.data, w, h, ExtendedColorType::Rgba8)
-            }
-        }
+        ImageFormat::Png => return encode_png(image),
         ImageFormat::Jpg => JpegEncoder::new_with_quality(&mut out, jpg_quality.clamp(1, 100))
             .write_image(&image.to_rgb(), w, h, ExtendedColorType::Rgb8),
     };
     result.map_err(|e| OutputError::Other(format!("could not encode the image: {e}")))?;
     Ok(out.into_inner())
+}
+
+/// PNG with an `sRGB` chunk (plus the matching `gAMA` / `cHRM`), so colour-
+/// managed viewers show the colours as captured instead of guessing.
+fn encode_png(image: &RgbaImage) -> Result<Vec<u8>, OutputError> {
+    let fail =
+        |e: png::EncodingError| OutputError::Other(format!("could not encode the image: {e}"));
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, image.width, image.height);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    encoder.set_filter(png::Filter::Adaptive);
+    encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+    let opaque = image.is_opaque();
+    encoder.set_color(if opaque {
+        png::ColorType::Rgb
+    } else {
+        png::ColorType::Rgba
+    });
+    let mut writer = encoder.write_header().map_err(fail)?;
+    if opaque {
+        writer.write_image_data(&image.to_rgb()).map_err(fail)?;
+    } else {
+        writer.write_image_data(&image.data).map_err(fail)?;
+    }
+    writer.finish().map_err(fail)?;
+    Ok(out)
 }
 
 /// Write `bytes` to `dest` atomically: a temporary `.part` file next to it,
@@ -531,6 +551,31 @@ mod tests {
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         assert!(names.iter().all(|n| !n.ends_with(".part")), "{names:?}");
+    }
+
+    #[test]
+    fn png_is_marked_as_srgb() {
+        for img in [image(8, 5), {
+            let mut see_through = image(8, 5);
+            see_through.data[3] = 0;
+            see_through
+        }] {
+            let bytes = encode(&img, ImageFormat::Png, 90).unwrap();
+            let decoder = png::Decoder::new(Cursor::new(&bytes));
+            let reader = decoder.read_info().unwrap();
+            assert_eq!(
+                reader.info().srgb,
+                Some(png::SrgbRenderingIntent::Perceptual),
+                "sRGB chunk present"
+            );
+            // The sRGB chunk must come before the pixel data to count.
+            let srgb = bytes.windows(4).position(|w| w == b"sRGB").unwrap();
+            let idat = bytes.windows(4).position(|w| w == b"IDAT").unwrap();
+            assert!(srgb < idat);
+            // Pixels are untouched by the marker.
+            let decoded = image::load_from_memory(&bytes).unwrap().to_rgba8();
+            assert_eq!(decoded.into_raw(), img.data);
+        }
     }
 
     #[test]

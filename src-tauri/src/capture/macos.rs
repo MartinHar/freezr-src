@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use screencapturekit::prelude::*;
-use screencapturekit::screenshot_manager::{CGImageExt, SCScreenshotManager};
+use screencapturekit::screenshot_manager::SCScreenshotManager;
+use screencapturekit::stream::configuration::color_space;
 use screencapturekit::{CGImage, SCFrameStatus};
 
 use super::{
@@ -22,7 +23,34 @@ unsafe extern "C" {
     fn CGDisplayModeGetPixelWidth(mode: *mut c_void) -> usize;
     fn CGDisplayModeGetPixelHeight(mode: *mut c_void) -> usize;
     fn CGDisplayModeRelease(mode: *mut c_void);
+    static kCGColorSpaceSRGB: *const c_void;
+    fn CGColorSpaceCreateWithName(name: *const c_void) -> *mut c_void;
+    fn CGColorSpaceRelease(space: *mut c_void);
+    fn CGBitmapContextCreate(
+        data: *mut c_void,
+        width: usize,
+        height: usize,
+        bits_per_component: usize,
+        bytes_per_row: usize,
+        space: *mut c_void,
+        bitmap_info: u32,
+    ) -> *mut c_void;
+    fn CGContextDrawImage(context: *mut c_void, rect: CgRect, image: *mut c_void);
+    fn CGContextRelease(context: *mut c_void);
 }
+
+/// `CGRect` as CoreGraphics passes it (four `f64`).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CgRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// `kCGImageAlphaNoneSkipLast`: RGBX, the fourth byte is ignored.
+const ALPHA_NONE_SKIP_LAST: u32 = 5;
 
 /// Keeps the last `SCShareableContent` (listing it costs tens of ms) and
 /// refreshes it in the background after every capture.
@@ -32,16 +60,72 @@ unsafe extern "C" {
 pub struct NativeImage(pub CGImage);
 
 impl NativeImage {
+    /// Opaque RGBA pixels in **sRGB** (see [`cgimage_to_srgb`]).
     pub fn to_rgba(&self) -> Result<Vec<u8>, CaptureError> {
-        self.0
-            .rgba_data()
-            .map_err(|e| CaptureError::Failed(format!("CGImage to RGBA: {e}")))
+        // SAFETY: the CGImage lives as long as `self`.
+        unsafe { cgimage_to_srgb(self.0.as_ptr(), self.0.width(), self.0.height()) }
     }
 
     /// Raw `CGImageRef`, valid while `self` lives.
     pub fn as_ptr(&self) -> *mut c_void {
         self.0.as_ptr()
     }
+}
+
+/// Draw a `CGImage` into an sRGB bitmap and return opaque RGBA bytes.
+///
+/// The captured image is in the display's colour space (often Display P3);
+/// drawing it into an sRGB context lets ColorSync convert the colours.
+/// Without this, P3 values would be saved as if they were sRGB and look
+/// faded in every viewer.
+///
+/// # Safety
+/// `image` must be a valid `CGImageRef` of `width` x `height` pixels.
+unsafe fn cgimage_to_srgb(
+    image: *mut c_void,
+    width: usize,
+    height: usize,
+) -> Result<Vec<u8>, CaptureError> {
+    if image.is_null() || width == 0 || height == 0 {
+        return Err(CaptureError::Failed("empty CGImage".into()));
+    }
+    let bytes_per_row = width * 4;
+    let mut out = vec![0u8; bytes_per_row * height];
+    // SAFETY: `out` is a live buffer of exactly `bytes_per_row * height`
+    // bytes for the whole block; every CoreGraphics object created here is
+    // released before returning; the caller guarantees `image`.
+    unsafe {
+        let space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        if space.is_null() {
+            return Err(CaptureError::Failed("no sRGB colour space".into()));
+        }
+        let context = CGBitmapContextCreate(
+            out.as_mut_ptr().cast(),
+            width,
+            height,
+            8,
+            bytes_per_row,
+            space,
+            ALPHA_NONE_SKIP_LAST,
+        );
+        CGColorSpaceRelease(space);
+        if context.is_null() {
+            return Err(CaptureError::Failed("CGBitmapContextCreate failed".into()));
+        }
+        let rect = CgRect {
+            x: 0.0,
+            y: 0.0,
+            width: width as f64,
+            height: height as f64,
+        };
+        CGContextDrawImage(context, rect, image);
+        CGContextRelease(context);
+    }
+    // The skipped byte is undefined; the screen is opaque.
+    for px in out.as_chunks_mut::<4>().0 {
+        px[3] = 255;
+    }
+    Ok(out)
 }
 
 #[derive(Default)]
@@ -185,7 +269,9 @@ fn capture_display(display: &SCDisplay, exclude: &[&SCWindow]) -> Result<Frame, 
     let config = SCStreamConfiguration::new()
         .with_width(info.pixel_width)
         .with_height(info.pixel_height)
-        .with_shows_cursor(false);
+        .with_shows_cursor(false)
+        .with_color_space_name(color_space::SRGB)
+        .map_err(|e| CaptureError::Failed(format!("colour space: {e}")))?;
 
     let t = Instant::now();
     let image = SCScreenshotManager::capture_image(&filter, &config).map_err(|e| {
@@ -277,7 +363,10 @@ fn start_region_stream(
         .with_pixel_format(PixelFormat::BGRA)
         .with_shows_cursor(true)
         .with_fps(fps.max(1))
-        .with_queue_depth(4);
+        .with_queue_depth(4)
+        // Same colours as screenshots: sRGB, not the display's colour space.
+        .with_color_space_name(color_space::SRGB)
+        .map_err(|e| CaptureError::Failed(format!("colour space: {e}")))?;
 
     let error_sink = sink.clone();
     let mut stream = SCStream::new_with_delegate(
@@ -415,7 +504,70 @@ impl ScreenCapturer for MacCapturer {
 
 #[cfg(test)]
 mod tests {
-    use super::bgra_rows_to_rgba;
+    use std::ffi::c_void;
+
+    use super::{
+        ALPHA_NONE_SKIP_LAST, CGBitmapContextCreate, CGColorSpaceCreateWithName,
+        CGColorSpaceRelease, CGContextRelease, bgra_rows_to_rgba, cgimage_to_srgb,
+        kCGColorSpaceSRGB,
+    };
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        static kCGColorSpaceDisplayP3: *const c_void;
+        fn CGBitmapContextCreateImage(context: *mut c_void) -> *mut c_void;
+        fn CGImageRelease(image: *mut c_void);
+    }
+
+    /// Convert one pixel `rgb`, given in colour space `space`, to sRGB.
+    fn convert(space_name: *const c_void, rgb: [u8; 3]) -> [u8; 4] {
+        let mut src = [rgb[0], rgb[1], rgb[2], 255].repeat(4);
+        // SAFETY: test-only CoreGraphics calls on a live 2x2 buffer; all
+        // objects are released.
+        unsafe {
+            let space = CGColorSpaceCreateWithName(space_name);
+            let context = CGBitmapContextCreate(
+                src.as_mut_ptr().cast(),
+                2,
+                2,
+                8,
+                8,
+                space,
+                ALPHA_NONE_SKIP_LAST,
+            );
+            CGColorSpaceRelease(space);
+            assert!(!context.is_null());
+            let image = CGBitmapContextCreateImage(context);
+            CGContextRelease(context);
+            assert!(!image.is_null());
+            let out = cgimage_to_srgb(image, 2, 2).unwrap();
+            CGImageRelease(image);
+            assert_eq!(out.len(), 16);
+            [out[0], out[1], out[2], out[3]]
+        }
+    }
+
+    fn close(a: [u8; 4], b: [u8; 4]) -> bool {
+        a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 1)
+    }
+
+    #[test]
+    fn display_p3_colours_are_converted_to_srgb() {
+        // SAFETY: reading CoreGraphics constants.
+        let (p3, srgb) = unsafe { (kCGColorSpaceDisplayP3, kCGColorSpaceSRGB) };
+        // A muted P3 red is a stronger red in sRGB numbers. Writing the P3
+        // numbers unchanged (the old bug) makes it look faded.
+        let out = convert(p3, [200, 80, 80]);
+        assert_eq!(out[3], 255);
+        assert!(
+            out[0] > 205 && out[1] < 78 && out[2] < 78,
+            "P3 (200,80,80) -> sRGB {out:?}"
+        );
+        // Grey has the same numbers in both spaces.
+        assert!(close(convert(p3, [128, 128, 128]), [128, 128, 128, 255]));
+        // sRGB input passes through unchanged.
+        assert!(close(convert(srgb, [200, 80, 80]), [200, 80, 80, 255]));
+    }
 
     #[test]
     fn bgra_with_padded_rows_becomes_packed_rgba() {
