@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
   Check,
   Copy,
@@ -30,7 +30,15 @@ import {
   SizeControl,
   type ToolbarProps,
 } from "./Toolbar";
-import { FIXED, FLEX, ICONS, useCollapse, useCopied, usePopovers } from "./toolbarState";
+import {
+  FIXED,
+  FLEX,
+  ICONS,
+  useCollapse,
+  useCopied,
+  useEscapeReopens,
+  usePopovers,
+} from "./toolbarState";
 
 export type RingShape = "radial" | "arc";
 
@@ -98,6 +106,9 @@ export function RingToolbar(props: Props) {
       : placeArc(props.selection, props.viewport);
   const { open, setOpen, toggle, gesture } = usePopovers();
   const ring = useCollapse(RING_MS, true);
+  const { setExpanded } = ring;
+  const reopen = useCallback(() => setExpanded(true), [setExpanded]);
+  useEscapeReopens(ring.phase === "closed", open !== null, reopen);
   const copied = useCopied(props.copiedAt);
   const [slot, setSlot] = useState<Tool>(FLEX.includes(tool) ? tool : "blur");
   const [warm, setWarm] = useState(false);

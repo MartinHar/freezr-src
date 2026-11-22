@@ -133,3 +133,25 @@ export function useCollapse(ms: number, fromClosed = false) {
 
 /** Island morph length (CSS `--dur-5`). */
 export const MORPH_MS = 480;
+
+/**
+ * Martin's Esc rule for the overlay toolbars: while the toolbar is collapsed
+ * (a tool was picked and the ring closed, or the island was folded), Esc
+ * opens the tool picker again instead of cancelling the capture. With the
+ * picker open, Esc reaches the selection layer, which cancels the capture.
+ * An open popover (`blocked`) handles Esc itself; a text being typed is
+ * handled by the editor first.
+ */
+export function useEscapeReopens(collapsed: boolean, blocked: boolean, reopen: () => void) {
+  useEffect(() => {
+    if (!collapsed || blocked) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== "Escape" || document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      reopen();
+    }
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [collapsed, blocked, reopen]);
+}

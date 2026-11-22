@@ -74,26 +74,41 @@ for (const shape of ["arc", "radial"] as const) {
   });
 }
 
-test("arc: Esc cancels the capture in one press, ring open or closed", async ({
-  page,
-  overlay,
-  toolbar,
-  ipc,
-}) => {
-  await overlay.open("arc");
-  await overlay.drag(SELECTION.from, SELECTION.to);
-  await expect(toolbar.root).toHaveAttribute("data-phase", "open");
-  await page.keyboard.press("Escape");
-  expect(await ipc.count("cancelCapture")).toBe(1);
+// Martin's Esc rule: picker open → Esc cancels the capture; a tool picked and
+// the toolbar collapsed → Esc opens the picker again.
+for (const style of ["arc", "radial", "island"] as const) {
+  test(`${style}: Esc cancels with the picker open, reopens it when collapsed`, async ({
+    page,
+    overlay,
+    toolbar,
+    ipc,
+  }) => {
+    // Picker open: one Esc returns to the screen.
+    await overlay.open(style);
+    await overlay.drag(SELECTION.from, SELECTION.to);
+    await expect(toolbar.root).toHaveAttribute("data-phase", "open");
+    await page.keyboard.press("Escape");
+    expect(await ipc.count("cancelCapture")).toBe(1);
 
-  // Ring closed after a tool pick: still one press.
-  await overlay.open("arc");
-  await overlay.drag(SELECTION.from, SELECTION.to);
-  await toolbar.button("Pen").click();
-  await expect(toolbar.root).toHaveAttribute("data-phase", "closed");
-  await page.keyboard.press("Escape");
-  expect(await ipc.count("cancelCapture")).toBe(1);
-});
+    // Collapsed (ring: pick a tool; island: its round button), something drawn.
+    await overlay.open(style);
+    await overlay.drag(SELECTION.from, SELECTION.to);
+    await expect(toolbar.root).toHaveAttribute("data-phase", "open");
+    if (style === "island") await toolbar.button("Hide tools").click();
+    else await toolbar.button("Highlighter").click();
+    await expect(toolbar.root).toHaveAttribute("data-phase", "closed");
+    await overlay.drag([200, 200], [400, 220]);
+    await expect(overlay.annotations).toHaveAttribute("data-count", "1");
+
+    await page.keyboard.press("Escape"); // back to the picker, drawing kept
+    await expect(toolbar.root).toHaveAttribute("data-phase", "open");
+    await expect(overlay.annotations).toHaveAttribute("data-count", "1");
+    expect(await ipc.count("cancelCapture")).toBe(0);
+
+    await page.keyboard.press("Escape"); // picker open: cancel
+    expect(await ipc.count("cancelCapture")).toBe(1);
+  });
+}
 
 test("Esc closes an open menu first, and finishes a text being typed", async ({
   page,

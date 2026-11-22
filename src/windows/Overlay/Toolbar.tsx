@@ -25,7 +25,16 @@ import {
 import type { ToolStyle } from "../../lib/ipc";
 import { PALETTE, sizeOf, sizeProp, sizeRange, toolInfo, type SizeRange } from "../../editor/tools";
 import type { Tool } from "../../editor/types";
-import { FIXED, FLEX, ICONS, MORPH_MS, useCollapse, useCopied, usePopovers } from "./toolbarState";
+import {
+  FIXED,
+  FLEX,
+  ICONS,
+  MORPH_MS,
+  useCollapse,
+  useCopied,
+  useEscapeReopens,
+  usePopovers,
+} from "./toolbarState";
 
 export interface PickedColor {
   hex: string;
@@ -156,6 +165,9 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
   const size = sizeOf(tool, style);
   const { open, setOpen, toggle, gesture } = usePopovers();
   const collapse = useCollapse(MORPH_MS);
+  const { setExpanded } = collapse;
+  const reopen = useCallback(() => setExpanded(true), [setExpanded]);
+  useEscapeReopens(Boolean(props.island) && collapse.phase === "closed", open !== null, reopen);
   const [slot, setSlot] = useState<Tool>(FLEX.includes(tool) ? tool : "blur");
   const [showKeys, setShowKeys] = useState(false);
   const [warm, setWarm] = useState(false);
