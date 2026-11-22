@@ -481,6 +481,22 @@ export function Editor({
   }
 
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
+    // Right-click (or Control-click on a Mac) selects the drawing under the
+    // pointer, whatever the tool, so even a pen stroke can be picked up and
+    // then moved or resized by its handles. On empty space it deselects.
+    const secondary = e.button === 2 || (e.button === 0 && e.ctrlKey && services.isMac);
+    if (secondary) {
+      e.stopPropagation();
+      e.preventDefault();
+      if (textEdit) commitText();
+      const hit = topmostAt(objects, devicePoint(e), HIT * scale);
+      setSelectedId(hit?.id ?? null);
+      if (hit) {
+        setTool(hit.type);
+        setPicked(null);
+      }
+      return;
+    }
     if (e.button !== 0) return;
     e.stopPropagation();
     const raw = devicePoint(e);
@@ -803,6 +819,8 @@ export function Editor({
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
       onDoubleClick={onDoubleClick}
+      // Right-click selects a drawing; the browser's own menu never shows.
+      onContextMenu={(e) => e.preventDefault()}
       onWheel={docked ? undefined : (e) => void onWheel(e)}
       // A mouse-down on the surface must not move focus: that would blur (and
       // end) a text field that was just placed. Inside the text field it may.
@@ -820,6 +838,13 @@ export function Editor({
         data-testid="annotations"
         data-count={objects.length}
         data-types={objects.map((o) => o.type).join(",")}
+        data-selected={selected?.type ?? ""}
+        data-selected-box={
+          selected
+            ? (({ x, y, width, height }) =>
+                [x, y, width, height].map((v) => Math.round(v)).join(","))(boundsOf(selected))
+            : ""
+        }
         data-steps={objects
           .filter((o) => o.type === "step")
           .map((o) => stepNumbers(objects).get(o.id))

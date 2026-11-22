@@ -2,7 +2,7 @@
 // Pure functions in device pixels.
 
 import { normalize, type Handle } from "../overlay/selection";
-import type { Annotation, HandleId, Point, Rect, TextObject } from "./types";
+import type { Annotation, HandleId, Point, Rect, StepObject, TextObject } from "./types";
 
 /** Height of one text line relative to the font size. */
 export const LINE_HEIGHT = 1.25;
@@ -162,7 +162,7 @@ export function translate<T extends Annotation>(obj: T, dx: number, dy: number):
   return obj;
 }
 
-/** Handles an object offers when selected. Text and steps only move. */
+/** Handles an object offers when selected. Text and steps scale from their corners. */
 export function handlesOf(obj: Annotation): HandleId[] {
   switch (obj.type) {
     case "arrow":
@@ -170,7 +170,7 @@ export function handlesOf(obj: Annotation): HandleId[] {
       return ["start", "end"];
     case "text":
     case "step":
-      return [];
+      return ["nw", "ne", "se", "sw"];
     default:
       return ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
   }
@@ -240,9 +240,39 @@ export function resizeObject<T extends Annotation>(obj: T, handle: HandleId, p: 
       const to = resizeBox(from, handle, p);
       return { ...obj, points: obj.points.map((q) => mapPoint(q, from, to)) };
     }
+    case "text":
+    case "step":
+      return scaleFromCorner(obj, handle, p) as T;
     default:
       return obj;
   }
+}
+
+/** Smallest and largest font size a corner drag can give, in device pixels. */
+export const MIN_SCALED_FONT = 4;
+export const MAX_SCALED_FONT = 2000;
+
+/**
+ * Text and steps: dragging a corner scales the font size (they keep their
+ * shape); the opposite corner stays where it is.
+ */
+function scaleFromCorner<T extends TextObject | StepObject>(obj: T, handle: HandleId, p: Point): T {
+  if (handle !== "nw" && handle !== "ne" && handle !== "se" && handle !== "sw") return obj;
+  const b = bounds(obj);
+  const west = handle.endsWith("w");
+  const north = handle.startsWith("n");
+  const ax = west ? b.x + b.width : b.x; // fixed corner
+  const ay = north ? b.y + b.height : b.y;
+  const k = Math.max(Math.abs(p.x - ax) / b.width, Math.abs(p.y - ay) / b.height);
+  const fontSize = Math.min(
+    MAX_SCALED_FONT,
+    Math.max(MIN_SCALED_FONT, Math.round(obj.style.fontSize * k)),
+  );
+  const sized = { ...obj, style: { ...obj.style, fontSize } } as T;
+  const nb = bounds(sized);
+  const x = west ? ax - nb.width : ax;
+  const y = north ? ay - nb.height : ay;
+  return translate(sized, x - nb.x, y - nb.y);
 }
 
 /** Snap `end` so the line from `start` is horizontal, vertical or 45° (Shift). */

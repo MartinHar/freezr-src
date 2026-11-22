@@ -411,3 +411,62 @@ test("? opens the shortcuts cheat sheet in the overlay; Esc closes only the shee
   await expect(overlay.editor).toBeVisible();
   expect(await ipc.calls("cancelCapture")).toEqual([]);
 });
+
+/** Selected drawing's box in device pixels, from the annotation canvas. */
+async function selectedBox(overlay: { annotations: import("@playwright/test").Locator }) {
+  const v = await overlay.annotations.getAttribute("data-selected-box");
+  const [x, y, width, height] = (v ?? "").split(",").map(Number);
+  return { x, y, width, height };
+}
+
+test("right-click selects any drawing, even a pen stroke, then its handles resize it", async ({
+  page,
+  overlay,
+}) => {
+  await overlay.openEditor();
+  await page.keyboard.press("p");
+  await overlay.drag([200, 200], [300, 260]);
+  await page.keyboard.press("a"); // another tool: a left click would draw
+  await page.mouse.click(600, 450, { button: "right" }); // empty space
+  await expect(overlay.annotations).toHaveAttribute("data-selected", "");
+
+  // Right-click on the stroke (its last point) selects it and switches to Pen.
+  await page.mouse.click(300, 260, { button: "right" });
+  await expect(overlay.annotations).toHaveAttribute("data-selected", "pen");
+  await expect(overlay.editor).toHaveAttribute("data-tool", "pen");
+  const before = await selectedBox(overlay);
+
+  // Bottom-right handle (device → CSS: ÷ 2), dragged 50 CSS px further out.
+  const se: [number, number] = [(before.x + before.width) / 2, (before.y + before.height) / 2];
+  await overlay.drag(se, [se[0] + 50, se[1] + 50]);
+  const after = await selectedBox(overlay);
+  expect(after.x).toBe(before.x);
+  expect(after.width).toBe(before.width + 100);
+  expect(after.height).toBe(before.height + 100);
+  await expect(overlay.annotations).toHaveAttribute("data-types", "pen");
+
+  // Right-click on empty space deselects.
+  await page.mouse.click(600, 450, { button: "right" });
+  await expect(overlay.annotations).toHaveAttribute("data-selected", "");
+});
+
+test("right-click selects a text; dragging a corner makes it bigger", async ({ page, overlay }) => {
+  await overlay.openEditor();
+  await page.keyboard.press("t");
+  await page.mouse.click(250, 250);
+  await page.keyboard.type("Bug");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("p");
+  await page.mouse.click(600, 450, { button: "right" });
+  await page.mouse.click(260, 260, { button: "right" });
+  await expect(overlay.annotations).toHaveAttribute("data-selected", "text");
+  const before = await selectedBox(overlay);
+  const se: [number, number] = [(before.x + before.width) / 2, (before.y + before.height) / 2];
+  await overlay.drag(se, [se[0] + 40, se[1] + 40]);
+  const after = await selectedBox(overlay);
+  expect(after.height).toBeGreaterThan(before.height);
+  expect(after.width).toBeGreaterThan(before.width);
+  // The top-left corner stays put.
+  expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+});

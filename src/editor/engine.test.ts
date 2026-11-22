@@ -5,7 +5,9 @@ import {
   constrainLine,
   distanceToSegment,
   handleAt,
+  handlesOf,
   hits,
+  MIN_SCALED_FONT,
   resizeObject,
   topmostAt,
   translate,
@@ -24,7 +26,15 @@ import {
   updateObject,
   type Doc,
 } from "./history";
-import type { Annotation, BoxObject, LineObject, StepObject, StrokeObject, Style } from "./types";
+import type {
+  Annotation,
+  BoxObject,
+  LineObject,
+  StepObject,
+  StrokeObject,
+  Style,
+  TextObject,
+} from "./types";
 
 const STYLE: Style = { color: "#ff0000", width: 4, fontSize: 32 };
 
@@ -255,6 +265,43 @@ describe("geometry", () => {
       { x: 0, y: 0 },
       { x: 20, y: 20 },
     ]);
+  });
+
+  it("scales text and steps from a corner, keeping the opposite corner in place", () => {
+    const s = step("s", 1); // centre (100, 100)
+    expect(handlesOf(s)).toEqual(["nw", "ne", "se", "sw"]);
+    const before = bounds(s);
+    // Drag the bottom-right corner 1.5 × as far from the top-left corner.
+    const grown = resizeObject(s, "se", {
+      x: before.x + before.width * 1.5,
+      y: before.y + before.height * 1.5,
+    });
+    expect(grown.style.fontSize).toBe(48);
+    expect(bounds(grown).x).toBe(before.x);
+    expect(bounds(grown).y).toBe(before.y);
+
+    const text: TextObject = {
+      id: "t",
+      type: "text",
+      style: STYLE,
+      at: { x: 50, y: 50 },
+      text: "Hi",
+    };
+    const tb = bounds(text);
+    // Top-left corner dragged up-left to double the size; bottom-right stays.
+    const big = resizeObject(text, "nw", {
+      x: tb.x + tb.width - 2 * tb.width,
+      y: tb.y + tb.height - 2 * tb.height,
+    });
+    expect(big.style.fontSize).toBe(64);
+    const bb = bounds(big);
+    expect(bb.x + bb.width).toBeCloseTo(tb.x + tb.width);
+    expect(bb.y + bb.height).toBeCloseTo(tb.y + tb.height);
+    // Dragging onto the fixed corner never makes it vanish.
+    const tiny = resizeObject(text, "se", { x: tb.x, y: tb.y });
+    expect(tiny.style.fontSize).toBe(MIN_SCALED_FONT);
+    // Other handles do nothing.
+    expect(resizeObject(text, "n", { x: 0, y: 0 })).toBe(text);
   });
 
   it("finds handles of the selected object", () => {
