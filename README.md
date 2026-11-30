@@ -140,7 +140,7 @@ npm run tauri dev       # run in development
 npm run tauri build     # build the installer (src-tauri/target/release/bundle/)
 ```
 
-Tests and checks are described in [CONTRIBUTING.md](CONTRIBUTING.md).
+Tests and checks are described in [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## Platform status
 
