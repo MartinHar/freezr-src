@@ -1,5 +1,7 @@
 # cargo-about: licence texts of the Rust dependencies for THIRD_PARTY_LICENSES.md.
 # Same accepted licences as deny.toml. Regenerate with scripts/third-party-licenses.sh.
+# Our own crate (publish = false) is proprietary and not listed.
+private = { ignore = true }
 accepted = [
   "MIT",
   "MIT-0",

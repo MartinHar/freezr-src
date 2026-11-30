@@ -1,4 +1,4 @@
-# cargo-deny config. The project is MIT: only permissive licenses are allowed.
+# cargo-deny config. Freezr is closed source: dependencies must have permissive licenses.
 # GPL, AGPL and LGPL (for example gifski, imagequant) must never be added.
 
 [graph]
@@ -7,6 +7,8 @@ all-features = false
 [licenses]
 confidence-threshold = 0.9
 unused-allowed-license = "allow"
+# Our own crate (publish = false) is proprietary; only dependencies are checked.
+private = { ignore = true }
 allow = [
   "MIT",
   "MIT-0",

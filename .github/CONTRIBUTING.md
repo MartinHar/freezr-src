@@ -1,14 +1,7 @@
-# Contributing to Freezr
+# Developing Freezr
 
-Thanks for helping. Bug reports, ideas and pull requests are all welcome.
-
-## Reporting a bug or asking for a feature
-
-Use the [issue forms](https://github.com/MartinHar/freezr/issues/new/choose). For a bug, please
-include your OS version, your display setup (how many screens, Retina / scaling) and the exact
-steps. A Freezr screenshot of the problem helps a lot.
-
-Security problems: please do **not** open an issue; see [SECURITY.md](SECURITY.md).
+This repository is private. Users report bugs and ideas in the public repository
+[MartinHar/freezr](https://github.com/MartinHar/freezr/issues), where releases are published.
 
 ## Development setup
 
@@ -55,7 +48,7 @@ automatically. If you change them, say in the pull request how you tested on a r
 
 ## Rules
 
-- **License:** Freezr is MIT. New dependencies must have a permissive licence (MIT, Apache-2.0,
+- **License:** Freezr is closed source. New dependencies must have a permissive licence (MIT, Apache-2.0,
   BSD, ISC, Zlib, MPL-2.0…). No GPL, AGPL or LGPL. `cargo deny check licenses` enforces this
   for Rust. After changing dependencies, regenerate the licence list:
   `node scripts/third-party-licenses.mjs` (needs `cargo install cargo-about`).

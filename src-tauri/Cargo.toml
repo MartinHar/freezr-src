@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Freezr: screenshot and annotation tool"
 authors = ["Martin Harutyunyan"]
 edition = "2024"
-license = "MIT"
+license = "LicenseRef-Proprietary"
 publish = false
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
