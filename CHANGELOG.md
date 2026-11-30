@@ -6,12 +6,7 @@ All notable changes to Freezr. The format follows
 
 ## [Unreleased]
 
-## [0.1.0-rc.1] - 2026-11-21
-
-Release candidate for 0.1.0, to test the release process and the installers. Same
-features as 0.1.0 below.
-
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-11-30
 
 First public release.
 
@@ -22,14 +17,17 @@ First public release.
   keyboard nudging and ⌘A / Ctrl+A for the whole screen.
 - Annotation tools: arrow, rectangle, ellipse, pen, highlighter, text, numbered steps, blur,
   redaction, pixel ruler and colour picker, with undo / redo and a 40-colour palette.
-- Three toolbar styles: Arc fan (default), Radial bloom and Island (Settings → Toolbar).
+- Three toolbar styles: Arc fan (default), Radial bloom and Island, and an accent colour
+  (Settings → Appearance).
+- Drag the selection border to move the area while annotating.
 - Copy and save as PNG or JPG (quality setting), Save as…, optional standard size for Retina
   captures. Exported images are sRGB.
 - Scrolling capture that stitches a long page while you scroll, with an editor window.
 - GIF recording of an area with a countdown, frame-rate, length and width limits.
 - History of recent captures with date search, preview, copy, save, edit again, delete with
-  undo, and recent captures in the menu bar / tray menu.
-- Settings for shortcuts, toolbar, saving, recording, history, Dock icon and the version.
+  undo, and recent captures in the menu bar / tray menu with a hover preview (macOS) and
+  ⌥ Option to delete.
+- Settings for shortcuts, appearance, saving, recording, history, Dock icon and the version.
 - Keyboard shortcut sheet (`?`), welcome window and Screen Recording permission guide.
 
 ### Known limitations
@@ -38,3 +36,7 @@ First public release.
   README for how to open them.
 - Windows builds are tested automatically but not yet on a real Windows PC.
 - No Windows on ARM build yet.
+
+## [0.1.0-rc.1] - 2026-11-21
+
+Release candidate for 0.1.0, to test the release process and the installers.
