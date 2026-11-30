@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use serde_json::Value;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_store::StoreExt;
 
 use crate::AppState;
@@ -31,6 +31,9 @@ pub fn get_settings(state: State<'_, AppState>) -> Settings {
     state.settings.lock().expect("settings lock").clone()
 }
 
+/// Payload: the new accent colour (`#rrggbb`) or `null` for the default.
+pub const ACCENT_CHANGED_EVENT: &str = "accent-changed";
+
 /// Apply a partial update and persist it. Returns the full new settings.
 /// Shortcuts are changed only through [`register_hotkey`].
 #[tauri::command]
@@ -56,6 +59,11 @@ pub fn set_settings(app: AppHandle, patch: Value) -> Result<Settings, String> {
                 crate::refocus_main_window(&app);
             });
         }
+    }
+
+    if next.appearance.accent != current.appearance.accent {
+        // Every window (overlays are kept alive) recolours at once.
+        let _ = app.emit(ACCENT_CHANGED_EVENT, next.appearance.accent.clone());
     }
 
     let retention_changed = next.history.retention != current.history.retention;

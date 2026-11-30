@@ -68,6 +68,10 @@
   --chrome-hover: rgba(255, 255, 255, 0.15);
   --chrome-outline: rgba(255, 255, 255, 0.4);
   --chrome-accent: #0a84ff;
+  /* Text on accent fills. Settings → Appearance may set a light accent,
+     then `lib/accent.ts` switches these to dark text. */
+  --on-accent: #ffffff;
+  --on-chrome-accent: #ffffff;
   --chrome-danger: #ff453a;
   --chrome-danger-text: #ff8a80; /* 7.6:1 on --chrome-bg */
   --chrome-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
@@ -704,7 +708,7 @@ kbd {
 .menu-item:hover,
 .menu-item:focus-visible {
   background: var(--accent-strong);
-  color: var(--on-strong);
+  color: var(--on-accent);
   outline: none;
 }
 
@@ -1059,7 +1063,7 @@ kbd {
   border: 1px solid var(--accent-strong);
   border-radius: var(--radius);
   background: var(--accent-strong);
-  color: var(--on-strong);
+  color: var(--on-accent);
   font: inherit;
   font-weight: 500;
   cursor: pointer;
@@ -1259,6 +1263,38 @@ html[data-window="overlay"] body {
   inset: -6px;
 }
 
+/* Border strips above the editor: drag them to move the selection. They sit
+   outside the box (1 px over the outline) so a toolbar inside it stays clickable. */
+.edit-handles .edge {
+  position: absolute;
+  pointer-events: auto;
+  cursor: move;
+}
+.edge-n,
+.edge-s {
+  left: -8px;
+  right: -8px;
+  height: 9px;
+}
+.edge-e,
+.edge-w {
+  top: -8px;
+  bottom: -8px;
+  width: 9px;
+}
+.edge-n {
+  top: -8px;
+}
+.edge-s {
+  bottom: -8px;
+}
+.edge-w {
+  left: -8px;
+}
+.edge-e {
+  right: -8px;
+}
+
 .handle-nw {
   left: 0;
   top: 0;
@@ -1369,7 +1405,7 @@ html[data-window="toast"] body {
   border: 0;
   border-radius: var(--radius-sm);
   background: var(--accent-strong);
-  color: var(--on-strong);
+  color: var(--on-accent);
   font: 600 var(--text-md)/1 var(--font);
   cursor: pointer;
 }
@@ -1693,7 +1729,7 @@ html[data-window="toast"] body {
 
 .tb-button[aria-pressed="true"] {
   background: var(--chrome-accent);
-  color: var(--chrome-text);
+  color: var(--on-chrome-accent);
 }
 
 .tb-button:disabled {
@@ -1706,7 +1742,7 @@ html[data-window="toast"] body {
 .tb-primary {
   padding: 0 var(--space-3);
   background: var(--accent-strong);
-  color: var(--on-strong);
+  color: var(--on-accent);
   font-weight: 600;
 }
 
@@ -2166,10 +2202,12 @@ html[data-window="scroll-panel"] body {
 
 .sp-key-primary:not(:disabled) {
   background: var(--chrome-accent);
+  color: var(--on-chrome-accent);
 }
 
 .sp-key-primary:hover:not(:disabled) {
   background: var(--accent-strong);
+  color: var(--on-accent);
 }
 
 .sp-key-label {
@@ -2936,7 +2974,79 @@ html[data-window="scroll-editor"] body {
   transform-origin: right center;
 }
 
-/* Settings → Toolbar: three style cards with a small picture each. */
+/* Settings → Appearance: accent colour swatches (radios) and a colour well. */
+.accent-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.accent-swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.accent-swatch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.accent-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+/* No custom colour yet: a plus on a plain dot. */
+.accent-dot-custom {
+  display: grid;
+  place-items: center;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.accent-swatch:has(input:checked) {
+  box-shadow: 0 0 0 2px var(--text);
+}
+
+.accent-swatch:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.accent-well {
+  width: 40px;
+  height: 32px;
+  padding: 0 2px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.accent-well:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.settings-subhead {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+/* Settings → Appearance: three toolbar style cards with a small picture each. */
 .toolbar-styles {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

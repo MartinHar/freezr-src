@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 export const SETTINGS_SECTIONS = [
   "Shortcuts",
-  "Toolbar",
+  "Appearance",
   "Saving",
   "Recording",
   "History",

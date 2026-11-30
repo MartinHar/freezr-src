@@ -213,7 +213,10 @@ export function Editor({
       ctx.save();
       ctx.lineWidth = Math.max(1, scale);
       ctx.setLineDash([4 * scale, 3 * scale]);
-      ctx.strokeStyle = "#0a84ff";
+      // Accent of the dark chrome (Settings → Appearance).
+      ctx.strokeStyle =
+        getComputedStyle(document.documentElement).getPropertyValue("--chrome-accent").trim() ||
+        "#0a84ff";
       if (sel.type !== "arrow" && sel.type !== "ruler") {
         ctx.strokeRect(b.x - pad, b.y - pad, b.width + 2 * pad, b.height + 2 * pad);
       }

@@ -13,6 +13,7 @@ import { RecordingSettings } from "./RecordingSettings";
 import { SavingSettings } from "./SavingSettings";
 import { SettingRow, Switch } from "./SettingRow";
 import { ShortcutSettings } from "./ShortcutSettings";
+import { AccentSettings } from "./AccentSettings";
 import { ToolbarSettings } from "./ToolbarSettings";
 
 export type SettingsSection =
@@ -26,8 +27,8 @@ const SECTIONS: { id: SettingsSection; label: string; description: string }[] = 
   },
   {
     id: "toolbar",
-    label: "Toolbar",
-    description: "How the tools open next to your selection.",
+    label: "Appearance",
+    description: "Accent colour, and how the tools open next to your selection.",
   },
   {
     id: "saving",
@@ -52,7 +53,7 @@ interface Props {
 }
 
 /**
- * Settings: one section at a time (Shortcuts, Toolbar, Saving, Recording,
+ * Settings: one section at a time (Shortcuts, Appearance, Saving, Recording,
  * History, Advanced), so each fits the window without scrolling (SPEC §4a rule 8).
  */
 export function SettingsTab({ settings, onSettingsChanged, onShowShortcuts }: Props) {
@@ -123,7 +124,11 @@ export function SettingsTab({ settings, onSettingsChanged, onShowShortcuts }: Pr
           </>
         )}
         {section === "toolbar" && settings && (
-          <ToolbarSettings settings={settings} onChanged={onSettingsChanged} />
+          <>
+            <AccentSettings settings={settings} onChanged={onSettingsChanged} />
+            <h3 className="settings-subhead">Toolbar</h3>
+            <ToolbarSettings settings={settings} onChanged={onSettingsChanged} />
+          </>
         )}
         {section === "saving" && settings && (
           <SavingSettings settings={settings} onChanged={onSettingsChanged} />

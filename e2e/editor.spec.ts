@@ -22,7 +22,7 @@ test("every toolbar button has a tooltip; tools show their shortcut", async ({
     ["Highlighter", "H"],
     ["Text", "T"],
     ["Numbered step", "N"],
-    ["Pen", "P"],
+    ["Rectangle", "R"],
     ["Blur", "B"],
   ]) {
     await expect(toolbar.button(name)).toHaveAttribute("data-tooltip", `${name} · ${key}`);
@@ -32,7 +32,7 @@ test("every toolbar button has a tooltip; tools show their shortcut", async ({
   const menu = page.getByRole("menu", { name: "More tools" });
   for (const [name, key] of [
     ["Ellipse", "O"],
-    ["Rectangle", "R"],
+    ["Pen", "P"],
     ["Redact", "X"],
     ["Ruler", "M"],
     ["Color picker", "I"],
@@ -360,7 +360,7 @@ test("the overlay explains how to start, and the hint goes away once a region is
   await overlay.open();
   const hint = page.getByTestId("select-hint");
   await expect(hint).toHaveText(
-    `Drag to select an area · ${mac ? "⌘A" : "Ctrl+A"} whole screen · Esc cancel · ? all shortcuts`,
+    `Drag to select an area · ${mac ? "⌘A" : "Ctrl+A"} whole screen · Z magnifier · Esc cancel · ? all shortcuts`,
   );
   await page.mouse.move(100, 100);
   await page.mouse.down();

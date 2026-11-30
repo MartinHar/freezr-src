@@ -296,6 +296,10 @@ fn emit_pixels_ready(app: &AppHandle, session: SessionId, ids: &[DisplayId]) {
 /// A drag started on `display_id`: every other overlay clears its selection,
 /// so only one display holds a selection.
 pub fn claim_selection(app: &AppHandle, display_id: DisplayId) {
+    // Keyboard (Esc, shortcuts) follows the display the user works on.
+    if let Some(w) = app.get_webview_window(&overlay_label(display_id)) {
+        let _ = w.set_focus();
+    }
     let labels: Vec<String> = app
         .state::<CaptureState>()
         .overlays
@@ -361,16 +365,17 @@ pub fn sync_overlays(app: &AppHandle, displays: &[DisplayInfo]) -> tauri::Result
             Some(w) => w,
             None => create_overlay(app, &label)?,
         };
-        if overlays.get(&display.id) != Some(display) {
-            place(&window, display, primary_height)?;
-            overlays.insert(display.id, display.clone());
-        }
+        // Always re-place: macOS moves hidden windows off a display that
+        // slept or was reconnected (onto the laptop screen), even when the
+        // display geometry itself did not change.
+        place(&window, display, primary_height)?;
+        overlays.insert(display.id, display.clone());
     }
     Ok(())
 }
 
 fn create_overlay(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow> {
-    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title(OVERLAY_TITLE)
         .decorations(false)
         .resizable(false)
@@ -380,8 +385,12 @@ fn create_overlay(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow> 
         .shadow(false)
         .focused(false)
         .visible(false)
-        .transparent(true)
-        .build()?;
+        .transparent(true);
+    // macOS: the first click on an overlay that is not the key window (another
+    // display's) must start the drag, not only focus the window.
+    #[cfg(target_os = "macos")]
+    let builder = builder.accept_first_mouse(true);
+    let window = builder.build()?;
     platform::raise_level(&window);
     Ok(window)
 }

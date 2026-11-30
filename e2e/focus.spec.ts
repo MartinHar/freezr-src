@@ -47,7 +47,7 @@ test("overlay toolbar: Tab reaches every tool, then Copy and Save, with a focus 
     "Highlighter",
     "Text",
     "Numbered step",
-    "Pen",
+    "Rectangle",
     "Blur",
     "More tools",
   ]);

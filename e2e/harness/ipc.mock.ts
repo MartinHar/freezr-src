@@ -158,6 +158,7 @@ const settings: Settings = {
     toolbarStyle:
       (new URLSearchParams(location.search).get("toolbar") as ToolbarStyle | null) ?? "island",
   },
+  appearance: { accent: null },
   advanced: { showDockIcon: false, debugLatencyOverlay: false },
 };
 
@@ -170,6 +171,11 @@ export async function setSettings(patch: SettingsPatch): Promise<Settings> {
   record("setSettings", patch);
   if (patch.history) Object.assign(settings.history, patch.history);
   if (patch.annotation) Object.assign(settings.annotation, patch.annotation);
+  if (patch.appearance && patch.appearance.accent !== settings.appearance.accent) {
+    // Like Rust: every window hears about a new accent colour.
+    settings.appearance.accent = patch.appearance.accent ?? null;
+    handlers.get("accent-changed")?.(settings.appearance.accent);
+  }
   return structuredClone(settings);
 }
 
@@ -393,6 +399,12 @@ export async function pickFolder() {
 export async function onNavigate(handler: (tab: MainTab) => void) {
   const h: Handler = (p) => handler(p as MainTab);
   handlers.set("navigate", h);
+  return () => {};
+}
+
+export async function onAccentChanged(handler: (accent: string | null) => void) {
+  const h: Handler = (p) => handler(p as string | null);
+  handlers.set("accent-changed", h);
   return () => {};
 }
 

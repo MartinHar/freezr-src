@@ -12,6 +12,7 @@ mod settings;
 mod stitch;
 mod toast;
 mod tray;
+mod tray_preview;
 mod welcome;
 
 use std::sync::Mutex;

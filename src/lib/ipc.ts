@@ -46,6 +46,10 @@ export interface Settings {
     includeRulersInExport: boolean;
     toolbarStyle: ToolbarStyle;
   };
+  appearance: {
+    /** `#rrggbb`; `null` is Freezr's default blue. */
+    accent: string | null;
+  };
   advanced: {
     showDockIcon: boolean;
     debugLatencyOverlay: boolean;
@@ -90,6 +94,11 @@ export function setSettings(patch: SettingsPatch): Promise<Settings> {
 }
 
 /** Rust asks the main window to switch tab (tray menu, hotkeys). */
+/** Settings → Appearance changed the accent colour (all windows). */
+export function onAccentChanged(handler: (accent: string | null) => void): Promise<UnlistenFn> {
+  return listen<string | null>("accent-changed", (event) => handler(event.payload));
+}
+
 export function onNavigate(handler: (tab: MainTab) => void): Promise<UnlistenFn> {
   return listen<MainTab>("navigate", (event) => handler(event.payload));
 }

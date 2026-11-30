@@ -24,12 +24,20 @@ test("a click without dragging does not create a selection", async ({ page, over
   await expect(overlay.selection).toHaveCount(0);
 });
 
-test("the loupe shows coordinates while dragging and hides after", async ({ page, overlay }) => {
+test("the loupe is off until Z turns it on", async ({ page, overlay }) => {
   await overlay.open();
   await page.mouse.move(100, 100);
   await page.mouse.down();
   await page.mouse.move(250, 200, { steps: 4 });
+  await expect(page.getByTestId("loupe-coordinates")).toHaveCount(0);
+
+  await page.keyboard.press("z");
   await expect(page.getByTestId("loupe-coordinates")).toHaveText("500, 400");
+  await page.keyboard.press("z");
+  await expect(page.getByTestId("loupe-coordinates")).toHaveCount(0);
+  await page.keyboard.press("z");
+  await expect(page.getByTestId("loupe-coordinates")).toHaveText("500, 400");
+  // The editor opens on mouse-up; the loupe belongs to selecting.
   await page.mouse.up();
   await expect(page.getByTestId("loupe-coordinates")).toHaveCount(0);
 });
@@ -124,6 +132,25 @@ test("with the toolbar up, the handles still resize and the arrows still move it
   await page.keyboard.press("Shift+ArrowRight");
   expect(await overlay.selectionRect()).toEqual({ x: 210, y: 200, width: 800, height: 500 });
   await expect(toolbar.root).toBeVisible();
+});
+
+test("with the toolbar up, dragging the border moves the selection", async ({
+  overlay,
+  toolbar,
+}) => {
+  await overlay.open();
+  await overlay.drag([100, 100], [400, 300]);
+  await expect(toolbar.root).toBeVisible();
+
+  // Top border, away from the corner and midpoint handles.
+  await overlay.drag([175, 100], [225, 140]);
+  expect(await overlay.selectionRect()).toEqual({ x: 300, y: 280, width: 600, height: 400 });
+  await expect(overlay.annotations).toHaveAttribute("data-count", "0");
+  await expect(toolbar.root).toBeVisible();
+
+  // Left border moves it back; the size never changes.
+  await overlay.drag([150, 290], [100, 250]);
+  expect(await overlay.selectionRect()).toEqual({ x: 200, y: 200, width: 600, height: 400 });
 });
 
 test("the toolbar goes above a selection at the bottom and stays on screen", async ({

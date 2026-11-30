@@ -11,6 +11,7 @@ import { WelcomeWindow } from "./windows/Welcome/WelcomeWindow";
 import { RecordBorder, RecordControl } from "./windows/Record/RecordControl";
 import { RecordResult } from "./windows/Record/RecordResult";
 import "./styles.css";
+import { initAccent } from "./lib/accent";
 
 // One frontend bundle for every window; the window label picks the view.
 const label = getCurrentWebviewWindow().label;
@@ -46,6 +47,8 @@ if (label.startsWith("overlay-")) {
 } else {
   view = <MainWindow />;
 }
+
+initAccent();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>{view}</React.StrictMode>,

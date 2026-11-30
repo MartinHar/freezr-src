@@ -23,6 +23,9 @@ unsafe extern "C" {
     fn CGDisplayModeGetPixelWidth(mode: *mut c_void) -> usize;
     fn CGDisplayModeGetPixelHeight(mode: *mut c_void) -> usize;
     fn CGDisplayModeRelease(mode: *mut c_void);
+    fn CGGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
+    fn CGDisplayBounds(display: u32) -> CgRect;
+    fn CGDisplayMirrorsDisplay(display: u32) -> u32;
     static kCGColorSpaceSRGB: *const c_void;
     fn CGColorSpaceCreateWithName(name: *const c_void) -> *mut c_void;
     fn CGColorSpaceRelease(space: *mut c_void);
@@ -146,6 +149,22 @@ impl MacCapturer {
         Ok(content)
     }
 
+    /// A fresh list. Right after a monitor change ScreenCaptureKit can lag
+    /// behind CoreGraphics for a moment, so retry briefly until both agree.
+    fn fresh_matching(&self) -> Result<Arc<SCShareableContent>, CaptureError> {
+        let t = Instant::now();
+        let mut content = self.fresh()?;
+        for _ in 0..5 {
+            if matches_live_layout(&content) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            content = self.fresh()?;
+        }
+        eprintln!("[freezr]   display list: {} ms", t.elapsed().as_millis());
+        Ok(content)
+    }
+
     fn refresh_in_background(&self) {
         let cache = self.cache.clone();
         std::thread::spawn(move || {
@@ -230,6 +249,81 @@ fn display_info(display: &SCDisplay) -> DisplayInfo {
         .filter(|(w, _)| *w > 0 && logical.width > 0.0)
         .map_or(1.0, |(w, _)| f64::from(w) / logical.width);
     DisplayInfo::from_logical(display.display_id(), logical, scale)
+}
+
+/// Displays macOS has now: id and frame in global top-left points (the same
+/// coordinates as `SCDisplay::frame`). Mirrors of another display are left
+/// out, as ScreenCaptureKit lists only the source. `None` if the call fails.
+fn live_layout() -> Option<Vec<(u32, Rect)>> {
+    let mut ids = [0u32; 32];
+    let mut count = 0u32;
+    // SAFETY: `ids` holds 32 entries and we pass that limit.
+    let err = unsafe { CGGetActiveDisplayList(32, ids.as_mut_ptr(), &raw mut count) };
+    if err != 0 {
+        return None;
+    }
+    let count = (count as usize).min(ids.len());
+    Some(
+        ids[..count]
+            .iter()
+            // SAFETY: plain CoreGraphics calls on ids it just returned.
+            .filter(|id| unsafe { CGDisplayMirrorsDisplay(**id) } == 0)
+            .map(|id| {
+                let b = unsafe { CGDisplayBounds(*id) };
+                (
+                    *id,
+                    Rect {
+                        x: b.x,
+                        y: b.y,
+                        width: b.width,
+                        height: b.height,
+                    },
+                )
+            })
+            .collect(),
+    )
+}
+
+/// True when the cached list has the same displays at the same places as
+/// macOS has now.
+fn matches_live_layout(content: &SCShareableContent) -> bool {
+    let Some(live) = live_layout() else {
+        return true; // Cannot tell: keep the fast path.
+    };
+    let listed: Vec<(u32, Rect)> = content
+        .displays()
+        .iter()
+        .map(|d| {
+            let f = d.frame();
+            (
+                d.display_id(),
+                Rect {
+                    x: f.origin.x,
+                    y: f.origin.y,
+                    width: f.size.width,
+                    height: f.size.height,
+                },
+            )
+        })
+        .collect();
+    same_layout(&listed, &live)
+}
+
+/// Same set of display ids, each with the same frame (order does not matter).
+fn same_layout(a: &[(u32, Rect)], b: &[(u32, Rect)]) -> bool {
+    const EPS: f64 = 0.5;
+    let close = |p: &Rect, q: &Rect| {
+        (p.x - q.x).abs() < EPS
+            && (p.y - q.y).abs() < EPS
+            && (p.width - q.width).abs() < EPS
+            && (p.height - q.height).abs() < EPS
+    };
+    a.len() == b.len()
+        && a.iter().all(|(id, r)| {
+            b.iter()
+                .find(|(other, _)| other == id)
+                .is_some_and(|(_, s)| close(r, s))
+        })
 }
 
 fn shareable_content() -> Result<SCShareableContent, CaptureError> {
@@ -479,7 +573,22 @@ impl ScreenCapturer for MacCapturer {
         if self.permission() == Permission::Denied {
             return Err(CaptureError::PermissionDenied);
         }
-        let result = match self.cached() {
+        // A monitor was plugged in, unplugged or rearranged since the list
+        // was cached: its displays and frames are stale, and overlays placed
+        // from it land on the wrong screen. Fetch a list that matches.
+        let cached = self.cached().filter(|c| {
+            let ok = matches_live_layout(c);
+            if !ok {
+                eprintln!("[freezr] display layout changed, refreshing the display list");
+            }
+            ok
+        });
+        let cached = match cached {
+            Some(c) => Some(c),
+            None if self.cached().is_some() => Some(self.fresh_matching()?),
+            None => None,
+        };
+        let result = match cached {
             Some(content) => match self.capture_with(&content) {
                 Err(e) if e != CaptureError::PermissionDenied => {
                     eprintln!("[freezr] cached display list failed ({e:?}), retrying fresh");
@@ -511,6 +620,55 @@ mod tests {
         CGColorSpaceRelease, CGContextRelease, bgra_rows_to_rgba, cgimage_to_srgb,
         kCGColorSpaceSRGB,
     };
+    use super::{Rect, live_layout, same_layout};
+
+    fn r(x: f64, y: f64, width: f64, height: f64) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn layout_matches_regardless_of_order() {
+        let a = [
+            (1, r(0.0, 0.0, 1728.0, 1117.0)),
+            (2, r(1728.0, -300.0, 2560.0, 1440.0)),
+        ];
+        let b = [a[1], a[0]];
+        assert!(same_layout(&a, &b));
+    }
+
+    #[test]
+    fn plugged_in_monitor_is_a_change() {
+        let laptop = (1, r(0.0, 0.0, 1728.0, 1117.0));
+        let monitor = (2, r(1728.0, 0.0, 2560.0, 1440.0));
+        assert!(!same_layout(&[laptop], &[laptop, monitor]));
+        assert!(!same_layout(&[laptop, monitor], &[laptop]));
+    }
+
+    #[test]
+    fn moved_display_is_a_change() {
+        // The monitor became the main display: the laptop moved.
+        let before = [
+            (1, r(0.0, 0.0, 1728.0, 1117.0)),
+            (2, r(1728.0, 0.0, 2560.0, 1440.0)),
+        ];
+        let after = [
+            (1, r(-1728.0, 0.0, 1728.0, 1117.0)),
+            (2, r(0.0, 0.0, 2560.0, 1440.0)),
+        ];
+        assert!(!same_layout(&before, &after));
+    }
+
+    #[test]
+    fn live_layout_lists_at_least_one_display() {
+        // CI runners and Macs always have a display (headless ones a virtual one).
+        let live = live_layout().expect("CGGetActiveDisplayList");
+        assert!(!live.is_empty());
+    }
 
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {

@@ -11,9 +11,12 @@ import { RecordControl } from "../../src/windows/Record/RecordControl";
 import { RecordResult } from "../../src/windows/Record/RecordResult";
 import { MainWindow } from "../../src/windows/Main/MainWindow";
 import "../../src/styles.css";
+import { initAccent } from "../../src/lib/accent";
 
 const view = new URLSearchParams(location.search).get("view");
 if (view) document.documentElement.dataset.window = view;
+
+initAccent();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

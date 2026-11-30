@@ -26,6 +26,7 @@ import { Loupe } from "./Loupe";
 /** Half size of a handle's hit area, in CSS pixels. */
 const HANDLE_HIT = 8;
 const LABEL_HEIGHT = 22;
+const EDGES = ["n", "e", "s", "w"] as const;
 
 type Drag =
   | { kind: "create"; start: Point; moved: boolean }
@@ -100,6 +101,8 @@ export function SelectionLayer({
   const [drag, setDrag] = useState<Drag | null>(null);
   const [cursor, setCursor] = useState<Point | null>(null); // CSS pixels
   const [hover, setHover] = useState<Handle | "inside" | null>(null);
+  /** Magnifier loupe, toggled with Z while selecting (off at every capture). */
+  const [loupeOn, setLoupeOn] = useState(false);
   const [viewport, setViewport] = useState<Size>({
     width: window.innerWidth,
     height: window.innerHeight,
@@ -176,6 +179,19 @@ export function SelectionLayer({
         return;
       }
       if (phase !== "selecting") return;
+
+      // Martin's change: the loupe is off until Z (zoom) turns it on.
+      if (
+        key.toLowerCase() === "z" &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.repeat
+      ) {
+        event.preventDefault();
+        setLoupeOn((on) => !on);
+        return;
+      }
 
       if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === "a") {
         event.preventDefault();
@@ -254,6 +270,15 @@ export function SelectionLayer({
     setDrag({ kind: "resize", handle, original: selection });
   }
 
+  /** While the toolbar is up, dragging the border between the handles moves the selection. */
+  function onEditEdgeDown(event: PointerEvent<HTMLSpanElement>) {
+    if (event.button !== 0 || !selection) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    setCursor({ x: event.clientX, y: event.clientY });
+    setDrag({ kind: "move", start: devicePoint(event), original: selection });
+  }
+
   function onDoubleClick(event: React.MouseEvent) {
     if (phase !== "selecting" || !selection) return;
     const p = toDevice({ x: event.clientX, y: event.clientY }, scale);
@@ -292,7 +317,7 @@ export function SelectionLayer({
       {!css && <div className="dim-full" />}
       {intent === "edit" && phase === "selecting" && !css && (
         <div className="scroll-hint" data-testid="select-hint">
-          {`Drag to select an area · ${services.isMac ? "⌘A" : "Ctrl+A"} whole screen · Esc cancel · ? all shortcuts`}
+          {`Drag to select an area · ${services.isMac ? "⌘A" : "Ctrl+A"} whole screen · Z magnifier · Esc cancel · ? all shortcuts`}
         </div>
       )}
       {intent !== "edit" && phase === "selecting" && (
@@ -325,7 +350,7 @@ export function SelectionLayer({
           {label}
         </div>
       )}
-      {drag && cursor && pixel && (
+      {loupeOn && phase === "selecting" && cursor && pixel && (
         <Loupe cursor={cursor} pixel={pixel} source={pixelSource} viewport={viewport} />
       )}
       {phase === "editing" && selection && (
@@ -344,6 +369,14 @@ export function SelectionLayer({
           className="edit-handles"
           style={{ left: css.x, top: css.y, width: css.width, height: css.height }}
         >
+          {EDGES.map((e) => (
+            <span
+              key={e}
+              className={`edge edge-${e}`}
+              data-testid={`edit-edge-${e}`}
+              onPointerDown={onEditEdgeDown}
+            />
+          ))}
           {HANDLES.map((h) => (
             <span
               key={h}

@@ -21,7 +21,22 @@ pub struct Settings {
     pub history: History,
     pub recording: Recording,
     pub annotation: Annotation,
+    pub appearance: Appearance,
     pub advanced: Advanced,
+}
+
+/// Settings → Appearance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Appearance {
+    /// Accent colour as `#rrggbb`; `None` is Freezr's blue. The frontend
+    /// derives readable variants (text, hover, focus) from it.
+    pub accent: Option<String>,
+}
+
+/// True for a `#rrggbb` colour.
+pub fn is_hex_color(value: &str) -> bool {
+    value.len() == 7 && value.starts_with('#') && value[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// Last-used style of one annotation tool, in logical (CSS) pixels.
@@ -194,7 +209,14 @@ impl Settings {
     pub fn merged(&self, patch: &Value) -> Result<Self, String> {
         let mut current = serde_json::to_value(self).map_err(|e| e.to_string())?;
         merge_patch(&mut current, patch);
-        serde_json::from_value(current).map_err(|e| format!("Invalid settings: {e}"))
+        let next: Self =
+            serde_json::from_value(current).map_err(|e| format!("Invalid settings: {e}"))?;
+        if let Some(accent) = &next.appearance.accent
+            && !is_hex_color(accent)
+        {
+            return Err(format!("Invalid accent colour: {accent}"));
+        }
+        Ok(next)
     }
 }
 
@@ -224,6 +246,27 @@ fn merge_patch(target: &mut Value, patch: &Value) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn accent_colour_is_validated_and_can_be_reset() {
+        let s = Settings::default();
+        assert_eq!(s.appearance.accent, None);
+        let pink = s
+            .merged(&json!({ "appearance": { "accent": "#FF2D55" } }))
+            .unwrap();
+        assert_eq!(pink.appearance.accent.as_deref(), Some("#FF2D55"));
+        for bad in ["red", "#ff2d5", "#gg0000", "ff2d55a", ""] {
+            assert!(
+                s.merged(&json!({ "appearance": { "accent": bad } }))
+                    .is_err(),
+                "{bad}"
+            );
+        }
+        let reset = pink
+            .merged(&json!({ "appearance": { "accent": null } }))
+            .unwrap();
+        assert_eq!(reset.appearance.accent, None);
+    }
 
     #[test]
     fn round_trip_through_json() {

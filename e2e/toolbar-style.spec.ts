@@ -38,7 +38,7 @@ for (const shape of ["arc", "radial"] as const) {
       "Highlighter",
       "Text",
       "Numbered step",
-      "Pen",
+      "Rectangle",
       "Blur",
       "More tools",
       "Undo",
@@ -55,17 +55,17 @@ for (const shape of ["arc", "radial"] as const) {
     await page.screenshot({ path: `test-results/ring-${shape}-open.png` });
 
     // Picking a tool closes the ring; the round button shows it with its options.
-    await toolbar.button("Pen").click();
+    await toolbar.button("Rectangle").click();
     await expect(toolbar.root).toHaveAttribute("data-phase", "closed");
     await expect(toolbar.button("Show tools")).toBeVisible();
-    await expect(toolbar.button("Pen")).toHaveCount(0); // ring is inert, hidden from a11y
+    await expect(toolbar.button("Rectangle")).toHaveCount(0); // ring is inert, hidden from a11y
     await expect(toolbar.color).toBeVisible();
     await expect(toolbar.size).toBeVisible();
     await page.screenshot({ path: `test-results/ring-${shape}-closed.png` });
 
     // Draw, then reopen the ring and copy.
     await overlay.drag([200, 200], [400, 300]);
-    await expect(overlay.annotations).toHaveAttribute("data-types", "pen");
+    await expect(overlay.annotations).toHaveAttribute("data-types", "rect");
     await expect(toolbar.button("Redo")).toBeVisible();
     await toolbar.button("Show tools").click();
     await expect(toolbar.root).toHaveAttribute("data-phase", "open");
@@ -139,7 +139,7 @@ test("arc: Save as… and the other tools are in More", async ({ page, overlay, 
   await overlay.drag(SELECTION.from, SELECTION.to);
   await toolbar.more.click();
   const menu = page.getByRole("menu", { name: "More tools" });
-  await expect(menu.getByRole("menuitem", { name: /^Rectangle/ })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /^Pen/ })).toBeVisible();
   await menu.getByRole("menuitem", { name: /^Save as/ }).click();
   expect(await ipc.calls("saveImage")).toEqual([[expect.anything(), 1, true]]);
 });
@@ -170,11 +170,16 @@ test("island: the round button collapses the bar into a circle and opens it agai
   await expect(toolbar.copy).toBeVisible();
 });
 
-test("Settings → Toolbar saves the chosen style", async ({ page, history, settings, ipc }) => {
+test("Settings → Appearance saves the chosen toolbar style", async ({
+  page,
+  history,
+  settings,
+  ipc,
+}) => {
   await history.open();
   await settings.open();
-  await settings.section("Toolbar");
-  const group = page.getByRole("tabpanel", { name: "Toolbar" });
+  await settings.section("Appearance");
+  const group = page.getByRole("tabpanel", { name: "Appearance" });
   await expect(group.getByRole("radio", { name: /Island/ })).toBeChecked();
   await group.getByRole("radio", { name: /Radial bloom/ }).check();
   expect(await ipc.calls("setSettings")).toEqual([[{ annotation: { toolbarStyle: "radial" } }]]);
@@ -247,3 +252,36 @@ for (const c of RING_CASES) {
     }
   });
 }
+
+test("Settings → Appearance: an accent colour recolours the window and is saved", async ({
+  page,
+  history,
+  settings,
+  ipc,
+}) => {
+  await history.open();
+  await settings.open();
+  await settings.section("Appearance");
+  const group = page.getByRole("radiogroup", { name: "Accent colour" });
+  await expect(group.getByRole("radio", { name: "Blue (default)" })).toBeChecked();
+  const token = (name: string) =>
+    page.evaluate(
+      (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(),
+      name,
+    );
+
+  await group.getByRole("radio", { name: "Pink" }).check();
+  expect(await ipc.calls("setSettings")).toEqual([[{ appearance: { accent: "#ff2d55" } }]]);
+  await expect(group.getByRole("radio", { name: "Pink" })).toBeChecked();
+  expect(await token("--accent-strong")).toBe("#ff2d55");
+
+  // A light accent gets dark text on its fills.
+  await group.getByRole("radio", { name: "Yellow" }).check();
+  expect(await token("--on-accent")).toBe("#000000");
+
+  // Back to the default: the stylesheet's own blue.
+  await group.getByRole("radio", { name: "Blue (default)" }).check();
+  const calls = await ipc.calls("setSettings");
+  expect(calls[calls.length - 1]).toEqual([{ appearance: { accent: null } }]);
+  expect(await token("--accent-strong")).toBe("#2563eb");
+});

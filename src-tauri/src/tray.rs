@@ -2,14 +2,21 @@
 //!
 //! The menu lists the 5 most recent captures (SPEC F11) with a small
 //! thumbnail; clicking one copies it. It is rebuilt whenever history changes.
+//! Hovering one shows a larger preview next to the menu (`tray_preview`).
+//! Deleting one: macOS shows "Delete …" in place of each row while ⌥ Option
+//! is held (native alternate items, marked in `tray_preview`); Windows has a
+//! "Delete a recent capture" submenu.
 
 use chrono::{DateTime, Datelike, TimeZone};
 use tauri::image::Image;
+#[cfg(not(target_os = "macos"))]
+use tauri::menu::Submenu;
 use tauri::menu::{IconMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager};
 
 use crate::history::{HistoryItem, HistoryState, Kind};
+use crate::tray_preview::{self, PreviewItem};
 use crate::{MainTab, show_main_window};
 
 const TRAY_ID: &str = "main";
@@ -19,7 +26,9 @@ const SETTINGS: &str = "settings";
 const QUIT: &str = "quit";
 /// Menu id prefix of a recent capture: `recent:<history id>`.
 const RECENT_PREFIX: &str = "recent:";
-const RECENT_COUNT: u32 = 5;
+/// Menu id prefix of "delete this recent capture": `delete:<history id>`.
+const DELETE_PREFIX: &str = "delete:";
+pub(crate) const RECENT_COUNT: u32 = 5;
 /// Menu icons are drawn 18 pt high; 36 px keeps them sharp on Retina.
 const ICON_HEIGHT: u32 = 36;
 
@@ -52,6 +61,11 @@ where
     format!("{when} · {} × {}{tag}", item.width, item.height)
 }
 
+/// The history id of a "delete recent capture" menu id.
+pub fn delete_id(menu_id: &str) -> Option<i64> {
+    menu_id.strip_prefix(DELETE_PREFIX)?.parse().ok()
+}
+
 /// The history id of a "recent capture" menu id.
 pub fn recent_id(menu_id: &str) -> Option<i64> {
     menu_id.strip_prefix(RECENT_PREFIX)?.parse().ok()
@@ -73,8 +87,27 @@ fn menu_icon(app: &AppHandle, item: &HistoryItem) -> Option<Image<'static>> {
     Some(Image::new_owned(small.into_raw(), w, h))
 }
 
-fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+/// Full-size file of a recent capture, for the hover preview.
+fn preview_item(app: &AppHandle, item: &HistoryItem) -> Option<PreviewItem> {
+    let path = app
+        .state::<HistoryState>()
+        .with(|s| Ok(s.resolve(&item.history_path)))
+        .ok()??;
+    Some(PreviewItem {
+        path,
+        width: item.width,
+        height: item.height,
+    })
+}
+
+/// The menu, and its rows by position for the hover preview.
+fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<tauri::Wry>, Vec<Option<PreviewItem>>)> {
+    // The positions of the macOS ⌥ alternates are stored in `tray_preview`.
     let menu = Menu::new(app)?;
+    // "Capture an area" and the separator come first.
+    let mut previews = vec![None, None];
+    #[cfg(target_os = "macos")]
+    tray_preview::set_alternates(Vec::new());
     menu.append(&MenuItem::with_id(
         app,
         NEW_CAPTURE,
@@ -98,15 +131,52 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         )?)?;
     } else {
         let now = chrono::Local::now();
+        #[cfg(target_os = "macos")]
+        let mut alternates = Vec::new();
         for item in &recent {
+            let label = recent_label(item, &now);
+            let icon = menu_icon(app, item);
+            let preview = preview_item(app, item);
             menu.append(&IconMenuItem::with_id(
                 app,
                 format!("{RECENT_PREFIX}{}", item.id),
-                recent_label(item, &now),
+                &label,
                 true,
-                menu_icon(app, item),
+                icon.clone(),
                 None::<&str>,
             )?)?;
+            previews.push(preview.clone());
+            // macOS: right after its row; shown instead of it while ⌥ is held.
+            #[cfg(target_os = "macos")]
+            {
+                alternates.push(previews.len());
+                menu.append(&IconMenuItem::with_id(
+                    app,
+                    format!("{DELETE_PREFIX}{}", item.id),
+                    delete_label(&label),
+                    true,
+                    icon,
+                    None::<&str>,
+                )?)?;
+                previews.push(preview);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        tray_preview::set_alternates(alternates);
+        #[cfg(not(target_os = "macos"))]
+        {
+            let delete = Submenu::new(app, "Delete a recent capture", true)?;
+            for item in &recent {
+                delete.append(&MenuItem::with_id(
+                    app,
+                    format!("{DELETE_PREFIX}{}", item.id),
+                    recent_label(item, &now),
+                    true,
+                    None::<&str>,
+                )?)?;
+            }
+            menu.append(&delete)?;
+            previews.push(None);
         }
     }
     menu.append(&MenuItem::with_id(
@@ -132,7 +202,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         true,
         None::<&str>,
     )?)?;
-    Ok(menu)
+    Ok((menu, previews))
 }
 
 /// Rebuild the menu (history changed).
@@ -141,11 +211,17 @@ pub fn refresh(app: &AppHandle) {
         return;
     };
     match build_menu(app) {
-        Ok(menu) => {
+        Ok((menu, previews)) => {
             let _ = tray.set_menu(Some(menu));
+            tray_preview::set_items(previews);
         }
         Err(e) => eprintln!("[freezr] tray menu: {e}"),
     }
+}
+
+/// Title of the "delete" row of a recent capture.
+pub fn delete_label(recent_label: &str) -> String {
+    format!("Delete {recent_label}")
 }
 
 /// Click on a recent capture: copy it and confirm with a toast.
@@ -156,23 +232,54 @@ fn copy_recent(app: &AppHandle, id: i64) {
             Ok(()) => "Copied to clipboard".to_string(),
             Err(e) => e,
         };
-        let all = crate::overlay::known_displays(&app);
-        let display = crate::overlay::platform::display_under_cursor(&all)
-            .and_then(|id| all.iter().find(|d| d.id == id).cloned());
-        crate::toast::show(
-            &app,
-            display.as_ref(),
-            &all,
-            crate::toast::ToastPayload {
-                message,
-                reveal_path: None,
-            },
-        );
+        toast(&app, message);
     });
 }
 
+/// ⌥-click (macOS) or the Delete submenu (Windows): remove a recent capture
+/// from history at once, file included, and confirm with a toast.
+fn delete_recent(app: &AppHandle, id: i64) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let state = app.state::<HistoryState>();
+        let message = match state.with(|s| s.soft_delete(&[id], crate::history::now_ms())) {
+            Ok(removed) => {
+                let _ = state.with(|s| s.purge(Some(&removed)));
+                crate::history::emit_changed(
+                    &app,
+                    crate::history::Changed {
+                        added: None,
+                        removed,
+                    },
+                );
+                "Deleted from history".to_string()
+            }
+            Err(e) => e,
+        };
+        toast(&app, message);
+    });
+}
+
+/// Confirmation toast on the display under the mouse pointer.
+fn toast(app: &AppHandle, message: String) {
+    let all = crate::overlay::known_displays(app);
+    let display = crate::overlay::platform::display_under_cursor(&all)
+        .and_then(|id| all.iter().find(|d| d.id == id).cloned());
+    crate::toast::show(
+        app,
+        display.as_ref(),
+        &all,
+        crate::toast::ToastPayload {
+            message,
+            reveal_path: None,
+        },
+    );
+}
+
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let menu = build_menu(app)?;
+    let (menu, previews) = build_menu(app)?;
+    tray_preview::set_items(previews);
+    tray_preview::install(app);
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Freezr")
         .menu(&menu)
@@ -185,6 +292,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             other => {
                 if let Some(id) = recent_id(other) {
                     copy_recent(app, id);
+                } else if let Some(id) = delete_id(other) {
+                    delete_recent(app, id);
                 }
             }
         });
@@ -260,5 +369,12 @@ mod tests {
         assert_eq!(recent_id("recent:42"), Some(42));
         assert_eq!(recent_id("recent:x"), None);
         assert_eq!(recent_id("settings"), None);
+        assert_eq!(recent_id("delete:42"), None);
+        assert_eq!(delete_id("delete:42"), Some(42));
+        assert_eq!(delete_id("recent:42"), None);
+        assert_eq!(
+            delete_label("20:25 · 4586 × 2103"),
+            "Delete 20:25 · 4586 × 2103"
+        );
     }
 }

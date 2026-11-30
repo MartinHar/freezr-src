@@ -26,6 +26,7 @@ async function getSettingsValue(): Promise<Settings> {
     history: { enabled: true, retention: "days30" },
     recording: { fps: 12, maxSeconds: 60, maxWidth: 1280 },
     annotation: { tools: {}, includeRulersInExport: true, toolbarStyle: "island" },
+    appearance: { accent: null },
     advanced: { showDockIcon: false, debugLatencyOverlay: false },
   };
 }
@@ -79,7 +80,7 @@ describe("MainWindow", () => {
     await user.click(screen.getByRole("tab", { name: "Settings" }));
     expect(screen.getByRole("heading", { name: "Shortcuts" })).toBeInTheDocument();
     const sections = within(screen.getByRole("tablist", { name: "Settings sections" }));
-    for (const name of ["Shortcuts", "Toolbar", "Saving", "Recording", "History", "Advanced"]) {
+    for (const name of ["Shortcuts", "Appearance", "Saving", "Recording", "History", "Advanced"]) {
       expect(sections.getByRole("tab", { name })).toBeInTheDocument();
     }
     // One section at a time.

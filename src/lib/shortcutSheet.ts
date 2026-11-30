@@ -42,6 +42,7 @@ export function shortcutSheet(
       entries: [
         { keys: "Drag", action: "Select an area" },
         { keys: `${mod}A`, action: "Select the whole screen" },
+        { keys: "Z", action: "Show / hide the magnifier" },
         { keys: "↑ ↓ ← →", action: `Move the selection (${shift}: 10 px)` },
         { keys: "Enter", action: "Confirm the selection (scrolling capture, GIF)" },
         { keys: "Esc", action: "Back one step / cancel" },

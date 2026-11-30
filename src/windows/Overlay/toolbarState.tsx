@@ -30,8 +30,8 @@ export const ICONS: Record<Tool, ReactNode> = {
 };
 
 /** Always on the bar. The sixth slot shows one of FLEX (Blur until another is picked). */
-export const FIXED: Tool[] = ["arrow", "highlighter", "text", "step", "pen"];
-export const FLEX: Tool[] = ["blur", "ellipse", "rect", "redact", "ruler", "picker"];
+export const FIXED: Tool[] = ["arrow", "highlighter", "text", "step", "rect"];
+export const FLEX: Tool[] = ["blur", "ellipse", "pen", "redact", "ruler", "picker"];
 
 export type Open = "color" | "size" | "more" | "save" | null;
 
