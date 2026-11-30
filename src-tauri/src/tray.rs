@@ -219,7 +219,8 @@ pub fn refresh(app: &AppHandle) {
     }
 }
 
-/// Title of the "delete" row of a recent capture.
+/// Title of the "delete" row of a recent capture (the ⌥ Option rows exist on macOS only).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn delete_label(recent_label: &str) -> String {
     format!("Delete {recent_label}")
 }
