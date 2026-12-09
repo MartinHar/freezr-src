@@ -192,3 +192,34 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod probe {
+    use super::*;
+
+    /// Manual probe: `OCR_PROBE=/path/to.png cargo test probe -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn probe_image() {
+        let Ok(path) = std::env::var("OCR_PROBE") else {
+            return;
+        };
+        let img = image::open(path).unwrap().to_rgba8();
+        let img = RgbaImage::new(img.width(), img.height(), img.into_raw()).unwrap();
+        let lines = super::super::lines_with(&Vision, &img).unwrap();
+        let words: usize = lines.iter().map(|l| l.words.len()).sum();
+        println!("PROBE lines={} words={}", lines.len(), words);
+        for l in &lines {
+            println!(
+                "PROBE {:>5.0},{:>5.0} w{:>5.0} h{:>3.0} {}",
+                l.x, l.y, l.width, l.height, l.text
+            );
+            for w in &l.words {
+                println!(
+                    "PROBE    word {:>7.1},{:>7.1} {:>6.1}x{:>5.1} {}",
+                    w.x, w.y, w.width, w.height, w.text
+                );
+            }
+        }
+    }
+}

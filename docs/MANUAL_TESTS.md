@@ -94,6 +94,7 @@ Copy a capture with arrows, text and a blur (⌘C in the editor), then paste it 
 - [ ] Drag from the middle of one line to the middle of the next. → Only the words you crossed are highlighted strongly; a Copy button appears. ⌘C (or Enter, or the button), paste in Notes. → Exactly those words, with the line break.
 - [ ] ⌥⇧T, ⌘A, ⌘C. → All the text on the screen. Double-click a line → that line. Shift-click → extends the selection. Esc → cancels, nothing copied.
 - [ ] ⌥⇧T on a table or two columns of text; drag down one column. → Only that column is selected, not the text beside it.
+- [ ] ⌥⇧T on a busy full screen (editor + terminal + small labels). → All text is highlighted, small text too.
 - [ ] ⌥⇧T on an empty desktop. → "No text found on this screen".
 - [ ] Select an area (toolbar up), then press ⌥⇧T. → Toolbar hides, only the words inside the area are highlighted; drag over some, ⌘C → exactly those words. Esc → back to the toolbar. A redacted word is never highlighted.
 - [ ] Text in Russian, German, French (no setting changed). → Recognised. Note which languages fail (Armenian probably does).

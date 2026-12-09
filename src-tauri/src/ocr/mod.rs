@@ -146,11 +146,101 @@ pub fn recognize_with(engine: &dyn Engine, image: &RgbaImage) -> Result<String, 
     }
 }
 
-/// Scale down if too wide, read the image tile by tile; boxes in `image` pixels.
+/// Read the whole image, then (when it is large) read it again in smaller
+/// overlapping tiles and add the lines the first pass missed: engines shrink a
+/// large image and then drop small text. Boxes in `image` pixels.
 pub(crate) fn lines_with(
     engine: &dyn Engine,
     image: &RgbaImage,
 ) -> Result<Vec<TextLine>, OcrError> {
+    let mut lines = whole_pass(engine, image)?;
+    if image.width > DETAIL_TILE || image.height > DETAIL_TILE {
+        let mut extra = Vec::new();
+        for (x, y, w, h) in detail_tiles(image.width, image.height) {
+            let tile = crop_rect(image, x, y, w, h);
+            for mut line in engine.recognize(&tile)? {
+                let (dx, dy) = (f64::from(x), f64::from(y));
+                line.x += dx;
+                line.y += dy;
+                for word in &mut line.words {
+                    word.x += dx;
+                    word.y += dy;
+                }
+                extra.push(line);
+            }
+        }
+        merge_missed(&mut lines, extra);
+    }
+    Ok(lines)
+}
+
+/// Side of the tiles of the second pass, and how much neighbours overlap (so
+/// a line or word cut at one tile's edge is whole in the next).
+const DETAIL_TILE: u32 = 1600;
+const DETAIL_OVERLAP: u32 = 400;
+
+/// Tiles `(x, y, width, height)` of at most [`DETAIL_TILE`] that cover the
+/// image, overlapping by [`DETAIL_OVERLAP`].
+pub fn detail_tiles(width: u32, height: u32) -> Vec<(u32, u32, u32, u32)> {
+    fn starts(len: u32) -> Vec<u32> {
+        if len <= DETAIL_TILE {
+            return vec![0];
+        }
+        let step = DETAIL_TILE - DETAIL_OVERLAP;
+        let mut out: Vec<u32> = (0..)
+            .map(|i| i * step)
+            .take_while(|&s| s + DETAIL_TILE < len)
+            .collect();
+        out.push(len - DETAIL_TILE);
+        out
+    }
+    let mut tiles = Vec::new();
+    for &y in &starts(height) {
+        for &x in &starts(width) {
+            tiles.push((x, y, DETAIL_TILE.min(width), DETAIL_TILE.min(height)));
+        }
+    }
+    tiles
+}
+
+fn crop_rect(image: &RgbaImage, x: u32, y: u32, w: u32, h: u32) -> RgbaImage {
+    let stride = image.width as usize * 4;
+    let mut data = Vec::with_capacity(w as usize * h as usize * 4);
+    for row in y..y + h {
+        let start = row as usize * stride + x as usize * 4;
+        data.extend_from_slice(&image.data[start..start + w as usize * 4]);
+    }
+    RgbaImage {
+        width: w,
+        height: h,
+        data,
+    }
+}
+
+/// Add the lines of `extra` that no line already covers. Longer lines first,
+/// so a line cut by a tile edge loses to the same line read whole.
+fn merge_missed(lines: &mut Vec<TextLine>, mut extra: Vec<TextLine>) {
+    extra.retain(|l| !l.text.trim().is_empty());
+    extra.sort_by(|a, b| b.width.total_cmp(&a.width));
+    for line in extra {
+        if !lines.iter().any(|other| covers(other, &line)) {
+            lines.push(line);
+        }
+    }
+}
+
+/// Whether two line boxes overlap by more than 30 % of the smaller one.
+fn covers(a: &TextLine, b: &TextLine) -> bool {
+    let w = (a.x + a.width).min(b.x + b.width) - a.x.max(b.x);
+    let h = (a.y + a.height).min(b.y + b.height) - a.y.max(b.y);
+    if w <= 0.0 || h <= 0.0 {
+        return false;
+    }
+    w * h > 0.3 * (a.width * a.height).min(b.width * b.height)
+}
+
+/// Scale down if too wide, read the image in row bands; boxes in `image` pixels.
+fn whole_pass(engine: &dyn Engine, image: &RgbaImage) -> Result<Vec<TextLine>, OcrError> {
     let (max_w, max_h) = engine.max_size();
     let scaled;
     let (image, factor) = if image.width > max_w {
@@ -385,6 +475,62 @@ mod tests {
             .map(|r| r.iter().map(|w| w.text.as_str()).collect())
             .collect();
         assert_eq!(text, vec![vec!["a", "b"], vec!["c", "d"]]);
+    }
+
+    #[test]
+    fn detail_tiles_cover_the_image_with_overlap() {
+        assert_eq!(detail_tiles(1000, 800), vec![(0, 0, 1000, 800)]);
+        let tiles = detail_tiles(4000, 2000);
+        // x starts 0, 1200, 2400 (last flush right); y starts 0, 400.
+        let xs: Vec<u32> = tiles.iter().filter(|t| t.1 == 0).map(|t| t.0).collect();
+        assert_eq!(xs, vec![0, 1200, 2400]);
+        let ys: Vec<u32> = tiles.iter().filter(|t| t.0 == 0).map(|t| t.1).collect();
+        assert_eq!(ys, vec![0, 400]);
+        assert!(tiles.iter().all(|t| t.0 + t.2 <= 4000 && t.1 + t.3 <= 2000));
+    }
+
+    #[test]
+    fn merge_adds_only_lines_not_already_found() {
+        let mut lines = vec![line("found", 100.0, 100.0, 400.0, 30.0)];
+        merge_missed(
+            &mut lines,
+            vec![
+                // The same line again, and a piece of it cut at a tile edge.
+                line("found", 102.0, 101.0, 398.0, 30.0),
+                line("fou", 100.0, 100.0, 120.0, 30.0),
+                // New: small text the first pass missed.
+                line("IN", 20.0, 300.0, 30.0, 20.0),
+                line("  ", 20.0, 400.0, 30.0, 20.0),
+            ],
+        );
+        let text: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(text, vec!["found", "IN"]);
+    }
+
+    #[test]
+    fn large_images_get_a_second_pass_in_tiles() {
+        // The fake finds one line per call, at the top left of what it reads.
+        struct Corner;
+        impl Engine for Corner {
+            fn max_size(&self) -> (u32, u32) {
+                (8192, 8192)
+            }
+            fn recognize(&self, image: &RgbaImage) -> Result<Vec<TextLine>, OcrError> {
+                Ok(vec![line(
+                    &format!("{}", image.width),
+                    0.0,
+                    0.0,
+                    50.0,
+                    20.0,
+                )])
+            }
+        }
+        let lines = lines_with(&Corner, &white(1800, 100)).unwrap();
+        // Whole image at (0,0); tile 2 at x 200 is new; tile 1 at (0,0) is a repeat.
+        let found: Vec<(String, f64)> = lines.iter().map(|l| (l.text.clone(), l.x)).collect();
+        assert_eq!(found, vec![("1800".into(), 0.0), ("1600".into(), 200.0)]);
+        // Small images: one pass.
+        assert_eq!(lines_with(&Corner, &white(800, 100)).unwrap().len(), 1);
     }
 
     fn white(width: u32, height: u32) -> RgbaImage {
