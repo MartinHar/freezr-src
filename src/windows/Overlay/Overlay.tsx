@@ -15,12 +15,14 @@ import {
   type ToolStyle,
   frameUrl,
   getFrozenFrame,
+  getWindowRects,
   onWindowEvent,
   overlayFailed,
   overlayPainted,
   overlayReady,
   type FrameMeta,
   type OverlayTimings,
+  type WindowRects,
 } from "../../lib/ipc";
 
 interface Props {
@@ -68,6 +70,7 @@ export function Overlay({ displayId }: Props) {
   const [pixelSource, setPixelSource] = useState<CanvasImageSource | null>(null);
   const [latency, setLatency] = useState<number | null>(null);
   const [clearToken, setClearToken] = useState(0);
+  const [windowRects, setWindowRects] = useState<WindowRects | null>(null);
   const [annotation, setAnnotation] = useState<Settings["annotation"] | null>(null);
   const [scrollCombo, setScrollCombo] = useState<string | null>(null);
   const [recordCombo, setRecordCombo] = useState<string | null>(null);
@@ -154,6 +157,12 @@ export function Overlay({ displayId }: Props) {
           await overlayReady(displayId, next.session);
         }
         setMeta(next);
+        // The window list may have arrived before this overlay listened.
+        getWindowRects(displayId)
+          .then((w) => {
+            if (w && w.session === next.session) setWindowRects(w);
+          })
+          .catch(() => {});
         await nextPaint();
         const ms = await overlayPainted(displayId, next.session, timings);
         if (next.showLatency && ms !== null && session.current === next.session) setLatency(ms);
@@ -183,6 +192,7 @@ export function Overlay({ displayId }: Props) {
       setCountdown(null);
       setToastMessage(null);
       setMeta(null);
+      setWindowRects(null);
       setLatency(null);
       setPixelSource(null);
       // Shrinking the canvases frees their memory and blanks them for next time.
@@ -206,6 +216,7 @@ export function Overlay({ displayId }: Props) {
         clear();
       }),
       onWindowEvent<number>("selection-claimed", () => setClearToken((t) => t + 1)),
+      onWindowEvent<WindowRects>("window-rects", setWindowRects),
     ];
     // This window may have loaded after `capture-ready` was sent.
     getFrozenFrame(displayId)
@@ -300,6 +311,7 @@ export function Overlay({ displayId }: Props) {
             scrollIntent={meta.scrolling}
             recordIntent={meta.recording}
             textIntent={meta.text}
+            windows={windowRects?.session === meta.session ? windowRects.rects : undefined}
           />
         )}
         {countdown && countdown.left > 0 && (

@@ -176,6 +176,18 @@ export function getFrozenFrame(displayId: number): Promise<FrameMeta | null> {
   return invoke<FrameMeta | null>("get_frozen_frame", { displayId });
 }
 
+/** App windows on one display at freeze time (SPEC F13), device pixels, front to back. */
+export interface WindowRects {
+  session: number;
+  displayId: number;
+  rects: { x: number; y: number; width: number; height: number }[];
+}
+
+/** Window rectangles for an overlay that loaded after `window-rects` was sent. */
+export function getWindowRects(displayId: number): Promise<WindowRects | null> {
+  return invoke<WindowRects | null>("get_window_rects", { displayId });
+}
+
 /** The overlay drew its frame; Rust shows the window. */
 export function overlayReady(displayId: number, session: number): Promise<void> {
   return invoke<void>("overlay_ready", { displayId, session });

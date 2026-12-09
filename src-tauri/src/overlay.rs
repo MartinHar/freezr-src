@@ -18,6 +18,7 @@ use crate::AppState;
 use crate::capture::session::{Session, SessionId};
 use crate::capture::store::FrameStore;
 use crate::capture::{CaptureError, DisplayId, DisplayInfo, Frame, Permission, ScreenCapturer};
+use crate::winlist::PixelRect;
 
 pub const OVERLAY_TITLE: &str = "Freezr overlay";
 /// Titles of our windows that captures never contain (macOS filter).
@@ -53,6 +54,8 @@ pub struct CaptureState {
     recording: AtomicBool,
     /// Started with the "Copy text" hotkey: the selection's text is copied.
     text: AtomicBool,
+    /// App windows of the current session per display (SPEC F13), front to back.
+    windows: Mutex<(SessionId, HashMap<DisplayId, Vec<PixelRect>>)>,
 }
 
 impl CaptureState {
@@ -78,6 +81,7 @@ impl CaptureState {
             scrolling: AtomicBool::new(false),
             recording: AtomicBool::new(false),
             text: AtomicBool::new(false),
+            windows: Mutex::new((0, HashMap::new())),
         }
     }
 }
@@ -168,6 +172,9 @@ fn run_capture(app: &AppHandle, session: SessionId) {
         permission_missing(app);
         return;
     }
+
+    // The window list at the frozen moment, read next to the capture (SPEC F13).
+    let window_list = std::thread::spawn(crate::winlist::list);
 
     let t_capture = Instant::now();
     let frames = match state.capturer.capture_all() {
@@ -266,6 +273,12 @@ fn run_capture(app: &AppHandle, session: SessionId) {
         );
     }
     log_since_hotkey(app, session, "frames sent to overlays");
+    send_window_rects(
+        app,
+        session,
+        &displays,
+        window_list.join().unwrap_or_default(),
+    );
     if !native {
         emit_pixels_ready(app, session, &ids);
     }
@@ -541,6 +554,62 @@ pub fn cancel(app: &AppHandle) {
     if was_active {
         platform::return_focus(app);
     }
+}
+
+/// Window rectangles of one display, sent with `window-rects`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowRects {
+    pub session: SessionId,
+    pub display_id: DisplayId,
+    pub rects: Vec<PixelRect>,
+}
+
+/// Store and send each overlay its display's window rectangles.
+fn send_window_rects(
+    app: &AppHandle,
+    session: SessionId,
+    displays: &[DisplayInfo],
+    windows: Vec<crate::winlist::Bounds>,
+) {
+    let per_display: HashMap<DisplayId, Vec<PixelRect>> = displays
+        .iter()
+        .map(|d| {
+            (
+                d.id,
+                crate::winlist::for_display(&windows, crate::winlist::UNITS, d),
+            )
+        })
+        .collect();
+    let state = app.state::<CaptureState>();
+    *state.windows.lock().expect("windows lock") = (session, per_display.clone());
+    for (display_id, rects) in per_display {
+        let _ = app.emit_to(
+            overlay_label(display_id).as_str(),
+            "window-rects",
+            WindowRects {
+                session,
+                display_id,
+                rects,
+            },
+        );
+    }
+}
+
+/// Window rectangles of the current capture on a display (for an overlay
+/// that loaded after `window-rects` was sent). `None` until they are known.
+pub fn window_rects(app: &AppHandle, display_id: DisplayId) -> Option<WindowRects> {
+    let state = app.state::<CaptureState>();
+    let session = state.session.lock().expect("session lock").current()?;
+    let windows = state.windows.lock().expect("windows lock");
+    if windows.0 != session {
+        return None;
+    }
+    Some(WindowRects {
+        session,
+        display_id,
+        rects: windows.1.get(&display_id)?.clone(),
+    })
 }
 
 /// Metadata of the frozen frame for a display (for an overlay that loaded

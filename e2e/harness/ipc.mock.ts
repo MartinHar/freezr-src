@@ -107,6 +107,21 @@ export function frameUrl(): string {
   return FRAME_URL;
 }
 
+/**
+ * `?windows=1`: two app windows at freeze time (device pixels, front first):
+ * a small one in front of a large one. Without it there are none.
+ */
+export const FIXTURE_WINDOWS = [
+  { x: 400, y: 300, width: 800, height: 600 },
+  { x: 200, y: 200, width: 1600, height: 1000 },
+];
+
+export async function getWindowRects(displayId: number) {
+  record("getWindowRects", displayId);
+  if (new URLSearchParams(location.search).get("windows") !== "1") return null;
+  return { session: SESSION, displayId, rects: FIXTURE_WINDOWS };
+}
+
 export async function getFrozenFrame(): Promise<FrameMeta | null> {
   record("getFrozenFrame");
   return null;

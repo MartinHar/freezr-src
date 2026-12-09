@@ -169,6 +169,14 @@ export function selectAll(bounds: Size): Rect {
  * What is under `point`: a handle, the inside of the selection, or nothing.
  * `tolerance` is the half size of a handle's hit area, in device pixels.
  */
+/** The front-most window (list ordered front to back) under a point (SPEC F13). */
+export function windowAt(windows: Rect[], p: Point): Rect | null {
+  return (
+    windows.find((w) => p.x >= w.x && p.y >= w.y && p.x < w.x + w.width && p.y < w.y + w.height) ??
+    null
+  );
+}
+
 export function hitTest(rect: Rect, point: Point, tolerance: number): Handle | "inside" | null {
   const { x, y } = point;
   const left = rect.x;

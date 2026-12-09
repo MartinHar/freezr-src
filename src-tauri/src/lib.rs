@@ -15,6 +15,7 @@ mod toast;
 mod tray;
 mod tray_preview;
 mod welcome;
+mod winlist;
 
 use std::sync::Mutex;
 
@@ -191,6 +192,7 @@ pub fn run() {
             ipc::start_capture,
             ipc::cancel_capture,
             ipc::get_frozen_frame,
+            ipc::get_window_rects,
             ipc::overlay_ready,
             ipc::overlay_painted,
             ipc::open_screen_recording_settings,

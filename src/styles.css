@@ -1236,6 +1236,14 @@ html[data-window="overlay"] body {
   box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
 }
 
+/* The window under the pointer before anything is selected (SPEC F13). */
+.window-hint {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  pointer-events: none;
+}
+
 .handle {
   position: absolute;
   width: 8px;

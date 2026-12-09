@@ -74,6 +74,15 @@ Copy a capture with arrows, text and a blur (⌘C in the editor), then paste it 
 - [ ] **Shortcut clash.** Set the capture shortcut to one another app already uses. → Settings says it is taken (or the OS refuses it), and the old shortcut keeps working.
 - [ ] **Secure input.** With a password field focused (for example a browser login), press the capture shortcut. → Document what happens. macOS may block global shortcuts in secure input, which is acceptable if it is documented.
 
+### Capture one window (step 15)
+
+- [ ] With Safari and Finder open, press ⇧⌘X and move the pointer without clicking. → Each window under the pointer is outlined (accent colour) with its size; where windows overlap, the front one wins. Menu bar, Dock and desktop are never outlined.
+- [ ] Click a window. → The toolbar appears on exactly that window; Copy, then paste: the window edge to edge, no desktop around it.
+- [ ] A window partly off screen, or across two monitors. → Only its part on the clicked display is selected.
+- [ ] Drag over a window. → A free area is selected as before. Esc still cancels.
+- [ ] ⌥⇧T, then click a window. → Its text is copied.
+- [ ] Note: anything covering the window at the moment of the capture is in the image, and the window shadow is not.
+
 ### Copy text (OCR, step 14)
 
 - [ ] Capture a paragraph of a web page, then click toolbar **Copy text** (bar / island: the button left of Copy; Arc / Radial: More → Copy text), then paste in Notes. → Same text, line breaks in place, toast "Text copied", the capture is in History.
@@ -138,6 +147,10 @@ Setup: a build from the CI artifact or `npm run tauri build` on Windows. Status:
 - [ ] Sleep and wake (Start → Power → Sleep), then press every shortcut. → They all work.
 - [ ] Lock the screen with Win+L, unlock, then capture. → It works.
 - [ ] Run Freezr for a day. → No growing memory in Task Manager.
+
+### Capture one window
+
+- [ ] Ctrl+Shift+X, hover windows (Explorer, Edge), click one. → Exactly that window, without the invisible resize border; the taskbar and desktop are never outlined. Try at 100 % and 150 % display scaling.
 
 ### Copy text (OCR)
 

@@ -134,6 +134,12 @@ pub fn get_frozen_frame(app: AppHandle, display_id: u32) -> Option<crate::overla
 }
 
 /// The overlay drew its frame and can be shown.
+/// Window rectangles for an overlay that loaded late (SPEC F13).
+#[tauri::command]
+pub fn get_window_rects(app: AppHandle, display_id: u32) -> Option<crate::overlay::WindowRects> {
+    crate::overlay::window_rects(&app, display_id)
+}
+
 #[tauri::command]
 pub fn overlay_ready(app: AppHandle, display_id: u32, session: u64) {
     crate::overlay::overlay_ready(&app, display_id, session);

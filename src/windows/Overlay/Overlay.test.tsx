@@ -31,6 +31,7 @@ vi.mock("../../lib/ipc", () => ({
     return () => handlers.delete("text-hotkey");
   }),
   copyImageText: vi.fn(async () => {}),
+  getWindowRects: vi.fn(async () => null),
   setSettings: vi.fn(async () => ({})),
   copyText: vi.fn(async () => {}),
   getFrozenFrame: vi.fn(async () => null),

@@ -16,6 +16,7 @@ import {
   selectAll,
   toCss,
   toDevice,
+  windowAt,
   type Handle,
   type Point,
   type Rect,
@@ -28,6 +29,7 @@ import { Loupe } from "./Loupe";
 const HANDLE_HIT = 8;
 const LABEL_HEIGHT = 22;
 const EDGES = ["n", "e", "s", "w"] as const;
+const NO_WINDOWS: Rect[] = [];
 
 type Drag =
   | { kind: "create"; start: Point; moved: boolean }
@@ -56,6 +58,11 @@ interface Props {
   recordIntent?: boolean;
   /** Started with the "Copy text" hotkey: the selection's text is copied on mouse-up. */
   textIntent?: boolean;
+  /**
+   * App windows on this display at freeze time (device pixels, front to
+   * back). With no selection, hovering highlights one and a click selects it.
+   */
+  windows?: Rect[];
 }
 
 /** What confirming the selection (Enter / double-click) does. */
@@ -94,6 +101,7 @@ export function SelectionLayer({
   scrollIntent = false,
   recordIntent = false,
   textIntent = false,
+  windows = NO_WINDOWS,
 }: Props) {
   const services = useOverlay();
   const [intent, setIntent] = useState<Intent>(
@@ -305,8 +313,13 @@ export function SelectionLayer({
   }
 
   function onPointerUp() {
-    if (drag && (drag.kind !== "create" || drag.moved) && selection) {
-      const done = finalize(selection, frame);
+    // A click (no drag) with nothing selected picks the window under it (SPEC F13).
+    const clicked =
+      drag?.kind === "create" && !drag.moved && !selection ? windowAt(windows, drag.start) : null;
+    if (clicked) onClaim();
+    const chosen = clicked ?? (drag && (drag.kind !== "create" || drag.moved) ? selection : null);
+    if (chosen) {
+      const done = finalize(chosen, frame);
       setSelection(done);
       // The toolbar appears on mouse-up, no Enter needed; text is read at once.
       if (intent === "edit") setPhase("editing");
@@ -340,10 +353,18 @@ export function SelectionLayer({
     confirmSelection(selection, intent, services, setPhase, readText);
   }
 
+  // The window under the pointer, while nothing is selected or being dragged.
+  const hoverWindow =
+    !selection && !drag && phase === "selecting" && cursor
+      ? windowAt(windows, toDevice(cursor, scale))
+      : null;
+  const hoverCss = hoverWindow ? toCss(hoverWindow, scale) : null;
   const css = selection ? toCss(selection, scale) : null;
-  const label = selection ? labelText(selection) : "";
+  const shownRect = selection ?? hoverWindow;
+  const label = shownRect ? labelText(shownRect) : "";
   const labelSize = { width: label.length * 8 + 16, height: LABEL_HEIGHT };
-  const labelPos = css ? placeLabel(css, labelSize, viewport) : null;
+  const labelCss = css ?? hoverCss;
+  const labelPos = labelCss ? placeLabel(labelCss, labelSize, viewport) : null;
 
   const activeHit =
     drag?.kind === "move" ? "inside" : drag?.kind === "resize" ? drag.handle : hover;
@@ -371,7 +392,7 @@ export function SelectionLayer({
       {!css && <div className="dim-full" />}
       {intent === "edit" && phase === "selecting" && !css && (
         <div className="scroll-hint" data-testid="select-hint">
-          {`Drag to select an area · ${services.isMac ? "⌘A" : "Ctrl+A"} whole screen · Z magnifier · Esc cancel · ? all shortcuts`}
+          {`Drag to select an area · click a window · ${services.isMac ? "⌘A" : "Ctrl+A"} whole screen · Z magnifier · Esc cancel · ? all shortcuts`}
         </div>
       )}
       {intent !== "edit" && phase === "selecting" && (
@@ -382,6 +403,22 @@ export function SelectionLayer({
               ? "Record GIF: select the area to record, then press Enter"
               : "Copy text: select the area with the text"}
         </div>
+      )}
+      {hoverWindow && hoverCss && (
+        <div
+          className="selection-box window-hint"
+          data-testid="window-hint"
+          data-x={hoverWindow.x}
+          data-y={hoverWindow.y}
+          data-width={hoverWindow.width}
+          data-height={hoverWindow.height}
+          style={{
+            left: hoverCss.x,
+            top: hoverCss.y,
+            width: hoverCss.width,
+            height: hoverCss.height,
+          }}
+        />
       )}
       {css && (
         <div
