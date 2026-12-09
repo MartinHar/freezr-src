@@ -6,6 +6,30 @@ All notable changes to Freezr. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-09
+
+### Added
+
+- **Copy text** from a capture: recognises the text on your computer (macOS Vision,
+  Windows OCR; nothing leaves the machine) and copies it. In the selection toolbar
+  (⇧⌘C / Ctrl+Shift+C), the scrolling capture editor and History. Redacted or blurred
+  text is never copied.
+- **Copy text hotkey** (⌥⇧T / Alt+Shift+T): select an area and its text is copied at once.
+- **Capture one window:** before selecting, hovering outlines the window under the pointer;
+  a click selects exactly that window.
+
+### Fixed
+
+- Menus of the Arc and Radial toolbars could not be clicked where they lay over the
+  selection's edge.
+
+### Known limitations
+
+- Text recognition supports the languages of the operating system's engine (Armenian, for
+  example, is not supported on macOS). On Windows an OCR language must be installed.
+- Window capture takes the frozen screen inside the window's bounds: anything covering the
+  window is included, and the window shadow is not.
+
 ## [0.1.0] - 2026-11-30
 
 First public release.

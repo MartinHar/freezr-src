@@ -1,6 +1,6 @@
 [package]
 name = "freezr"
-version = "0.1.0"
+version = "1.1.0"
 description = "Freezr: screenshot and annotation tool"
 authors = ["Martin Harutyunyan"]
 edition = "2024"
