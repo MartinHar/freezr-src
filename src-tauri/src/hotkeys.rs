@@ -26,15 +26,17 @@ pub enum HotkeyAction {
     CaptureScrolling,
     Record,
     CaptureText,
+    CaptureWindow,
     OpenHistory,
 }
 
 impl HotkeyAction {
-    pub const ALL: [HotkeyAction; 5] = [
+    pub const ALL: [HotkeyAction; 6] = [
         HotkeyAction::CaptureRegion,
         HotkeyAction::CaptureScrolling,
         HotkeyAction::Record,
         HotkeyAction::CaptureText,
+        HotkeyAction::CaptureWindow,
         HotkeyAction::OpenHistory,
     ];
 
@@ -45,6 +47,7 @@ impl HotkeyAction {
             HotkeyAction::CaptureScrolling => "Scrolling capture",
             HotkeyAction::Record => "Record GIF",
             HotkeyAction::CaptureText => "Copy text",
+            HotkeyAction::CaptureWindow => "Capture window",
             HotkeyAction::OpenHistory => "Open history",
         }
     }
@@ -57,6 +60,7 @@ impl Shortcuts {
             HotkeyAction::CaptureScrolling => &self.capture_scrolling,
             HotkeyAction::Record => &self.record,
             HotkeyAction::CaptureText => &self.capture_text,
+            HotkeyAction::CaptureWindow => &self.capture_window,
             HotkeyAction::OpenHistory => &self.open_history,
         }
     }
@@ -67,6 +71,7 @@ impl Shortcuts {
             HotkeyAction::CaptureScrolling => &mut self.capture_scrolling,
             HotkeyAction::Record => &mut self.record,
             HotkeyAction::CaptureText => &mut self.capture_text,
+            HotkeyAction::CaptureWindow => &mut self.capture_window,
             HotkeyAction::OpenHistory => &mut self.open_history,
         };
         *slot = combo;
@@ -326,6 +331,14 @@ impl Hotkeys {
         match action {
             HotkeyAction::OpenHistory => crate::show_main_window(app, crate::MainTab::History),
             HotkeyAction::CaptureRegion => crate::overlay::trigger_capture(app),
+            HotkeyAction::CaptureWindow => {
+                if crate::overlay::is_open(app) {
+                    // The overlay switches to picking a window.
+                    let _ = app.emit("window-hotkey", ());
+                } else {
+                    crate::overlay::trigger_window_capture(app);
+                }
+            }
             HotkeyAction::CaptureText => {
                 if crate::overlay::is_open(app) {
                     // The overlay copies the text of its current selection.

@@ -7,7 +7,7 @@ use windows::Media::Ocr::OcrEngine;
 use windows::Security::Cryptography::CryptographicBuffer;
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 
-use super::{Engine, OcrError, TextLine};
+use super::{Engine, OcrError, TextLine, Word};
 use crate::output::RgbaImage;
 
 pub struct WindowsOcr {
@@ -70,15 +70,21 @@ impl Engine for WindowsOcr {
             // A line's box is the union of its words' boxes.
             let words = line.Words().map_err(failed)?;
             let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            let mut boxes = Vec::new();
             for j in 0..words.Size().map_err(failed)? {
-                let r = words
-                    .GetAt(j)
-                    .and_then(|w| w.BoundingRect())
-                    .map_err(failed)?;
+                let word = words.GetAt(j).map_err(failed)?;
+                let r = word.BoundingRect().map_err(failed)?;
                 x0 = x0.min(f64::from(r.X));
                 y0 = y0.min(f64::from(r.Y));
                 x1 = x1.max(f64::from(r.X + r.Width));
                 y1 = y1.max(f64::from(r.Y + r.Height));
+                boxes.push(Word {
+                    text: word.Text().map_err(failed)?.to_string_lossy(),
+                    x: f64::from(r.X),
+                    y: f64::from(r.Y),
+                    width: f64::from(r.Width),
+                    height: f64::from(r.Height),
+                });
             }
             if x0 > x1 {
                 continue;
@@ -89,6 +95,7 @@ impl Engine for WindowsOcr {
                 y: y0,
                 width: x1 - x0,
                 height: y1 - y0,
+                words: boxes,
             });
         }
         Ok(out)

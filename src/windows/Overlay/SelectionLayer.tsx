@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { emptyDoc, type Doc } from "../../editor/history";
-import { copyImageText, onRecordHotkey, onScrollHotkey, onTextHotkey } from "../../lib/ipc";
-import { flatten, type PixelCanvas } from "../../editor/flatten";
+import { onRecordHotkey, onScrollHotkey, onTextHotkey, onWindowHotkey } from "../../lib/ipc";
 import { useOverlay, type OverlayServices } from "./context";
 import { placeLabel } from "../../overlay/placement";
 import {
@@ -24,6 +23,7 @@ import {
 } from "../../overlay/selection";
 import { Editor } from "./Editor";
 import { Loupe } from "./Loupe";
+import { TextSelectLayer } from "./TextSelectLayer";
 
 /** Half size of a handle's hit area, in CSS pixels. */
 const HANDLE_HIT = 8;
@@ -58,31 +58,28 @@ interface Props {
   recordIntent?: boolean;
   /** Started with the "Copy text" hotkey: the selection's text is copied on mouse-up. */
   textIntent?: boolean;
-  /**
-   * App windows on this display at freeze time (device pixels, front to
-   * back). With no selection, hovering highlights one and a click selects it.
-   */
+  /** Started with the "Capture window" hotkey: hovering highlights windows, a click picks one. */
+  windowIntent?: boolean;
+  /** App windows on this display at freeze time (device pixels, front to back). */
   windows?: Rect[];
 }
 
 /** What confirming the selection (Enter / double-click) does. */
-type Intent = "edit" | "scroll" | "record" | "text";
+type Intent = "edit" | "scroll" | "record" | "text" | "window";
 
 function labelText(r: Rect): string {
   return `${r.width} × ${r.height}`;
 }
 
-/** Enter / double-click: start scroll mode or recording, copy text, or show the toolbar. */
+/** Enter / double-click: start scroll mode or recording, or show the toolbar. */
 function confirmSelection(
   selection: Rect,
   intent: Intent,
   services: OverlayServices,
   setPhase: (phase: Phase) => void,
-  readText: (selection: Rect) => void,
 ) {
   if (intent === "scroll" && services.startScroll) services.startScroll(selection);
   else if (intent === "record" && services.startRecord) services.startRecord(selection);
-  else if (intent === "text") readText(selection);
   else setPhase("editing");
 }
 
@@ -101,11 +98,20 @@ export function SelectionLayer({
   scrollIntent = false,
   recordIntent = false,
   textIntent = false,
+  windowIntent = false,
   windows = NO_WINDOWS,
 }: Props) {
   const services = useOverlay();
   const [intent, setIntent] = useState<Intent>(
-    scrollIntent ? "scroll" : recordIntent ? "record" : textIntent ? "text" : "edit",
+    scrollIntent
+      ? "scroll"
+      : recordIntent
+        ? "record"
+        : textIntent
+          ? "text"
+          : windowIntent
+            ? "window"
+            : "edit",
   );
   const [selection, setSelection] = useState<Rect | null>(null);
   // Annotations of this capture; kept when going back to adjust the selection.
@@ -122,46 +128,10 @@ export function SelectionLayer({
     height: window.innerHeight,
   });
 
-  // "Copy text" (SPEC F12) straight from the selection, without the toolbar.
-  // macOS: the pixels arrive shortly after the overlay; a selection made
-  // before that is read as soon as they are there.
-  const reading = useRef(false);
-  const pendingText = useRef<Rect | null>(null);
-  function readText(target: Rect) {
-    const source = pixelSource as unknown as PixelCanvas | null;
-    services.toast("Reading text…");
-    if (!source || typeof (source as { getContext?: unknown }).getContext !== "function") {
-      pendingText.current = target;
-      return;
-    }
-    if (reading.current) return;
-    reading.current = true;
-    let image;
-    try {
-      image = flatten(source, target, [], { scale, includeRulers: false });
-    } catch (err) {
-      reading.current = false;
-      services.toast(err instanceof Error ? err.message : String(err), "error");
-      return;
-    }
-    // On success Rust closes the overlay; otherwise the message shows here.
-    copyImageText(image, services.displayId)
-      .catch((err) => services.toast(err instanceof Error ? err.message : String(err), "error"))
-      .finally(() => {
-        reading.current = false;
-      });
-  }
-  useEffect(() => {
-    const waiting = pendingText.current;
-    if (!pixelSource || !waiting) return;
-    pendingText.current = null;
-    readText(waiting);
-  });
-
   // Latest values for the window key handler.
-  const state = useRef({ selection, phase, onCancel, intent, services, readText });
+  const state = useRef({ selection, phase, onCancel, intent, services });
   useEffect(() => {
-    state.current = { selection, phase, onCancel, intent, services, readText };
+    state.current = { selection, phase, onCancel, intent, services };
   });
 
   // The scrolling-capture or record hotkey while the overlay is open: use the
@@ -177,15 +147,22 @@ export function SelectionLayer({
       if (selection && services.startRecord) services.startRecord(selection);
       else setIntent("record");
     });
-    // While the toolbar is up the editor handles it (with the annotations).
+    // Before anything is selected: switch to selecting text on the screen.
+    // While the toolbar is up the editor copies the selection's text.
     const unlistenText = onTextHotkey(() => {
-      const { selection, phase, readText } = state.current;
-      if (phase !== "selecting") return;
-      if (selection) readText(selection);
-      else setIntent("text");
+      if (state.current.phase !== "selecting") return;
+      setSelection(null);
+      setIntent("text");
+    });
+    // Before anything is selected: switch to picking a window.
+    const unlistenWindow = onWindowHotkey(() => {
+      const { phase, intent } = state.current;
+      if (phase !== "selecting" || intent === "text") return;
+      setSelection(null);
+      setIntent("window");
     });
     return () => {
-      for (const p of [unlistenScroll, unlistenRecord, unlistenText])
+      for (const p of [unlistenScroll, unlistenRecord, unlistenText, unlistenWindow])
         p.then((fn) => fn()).catch(() => {});
     };
   }, []);
@@ -212,7 +189,7 @@ export function SelectionLayer({
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      const { selection, phase, onCancel, intent, services, readText } = state.current;
+      const { selection, phase, onCancel, intent, services } = state.current;
       const key = event.key;
       // Martin's change: Esc always cancels the capture and returns to the
       // screen, in one press (typing a text and open popovers handle Esc first).
@@ -221,6 +198,8 @@ export function SelectionLayer({
         onCancel();
         return;
       }
+      // Selecting text: the text layer has the keyboard.
+      if (intent === "text") return;
       const step = event.shiftKey ? 10 : 1;
       const delta: Record<string, [number, number]> = {
         ArrowLeft: [-step, 0],
@@ -256,14 +235,13 @@ export function SelectionLayer({
         const all = selectAll(frame);
         setSelection(all);
         // Screenshots show the toolbar right away; scroll / record still wait for Enter.
-        if (intent === "edit") setPhase("editing");
-        else if (intent === "text") readText(all);
+        if (intent === "edit" || intent === "window") setPhase("editing");
         return;
       }
       if (!selection) return;
       if (key === "Enter") {
         event.preventDefault();
-        confirmSelection(selection, intent, services, setPhase, readText);
+        confirmSelection(selection, intent, services, setPhase);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -275,7 +253,7 @@ export function SelectionLayer({
   }
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 || phase !== "selecting") return;
+    if (event.button !== 0 || phase !== "selecting" || intent === "text") return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const p = devicePoint(event);
     setCursor({ x: event.clientX, y: event.clientY });
@@ -313,17 +291,18 @@ export function SelectionLayer({
   }
 
   function onPointerUp() {
-    // A click (no drag) with nothing selected picks the window under it (SPEC F13).
+    // Window mode: a click (no drag) picks the window under it (SPEC F13).
     const clicked =
-      drag?.kind === "create" && !drag.moved && !selection ? windowAt(windows, drag.start) : null;
+      intent === "window" && drag?.kind === "create" && !drag.moved
+        ? windowAt(windows, drag.start)
+        : null;
     if (clicked) onClaim();
     const chosen = clicked ?? (drag && (drag.kind !== "create" || drag.moved) ? selection : null);
     if (chosen) {
       const done = finalize(chosen, frame);
       setSelection(done);
-      // The toolbar appears on mouse-up, no Enter needed; text is read at once.
-      if (intent === "edit") setPhase("editing");
-      else if (intent === "text") readText(done);
+      // The toolbar appears on mouse-up, no Enter needed.
+      if (intent === "edit" || intent === "window") setPhase("editing");
     }
     setDrag(null);
   }
@@ -350,12 +329,12 @@ export function SelectionLayer({
     if (phase !== "selecting" || !selection) return;
     const p = toDevice({ x: event.clientX, y: event.clientY }, scale);
     if (hitTest(selection, p, 0) !== "inside") return;
-    confirmSelection(selection, intent, services, setPhase, readText);
+    confirmSelection(selection, intent, services, setPhase);
   }
 
-  // The window under the pointer, while nothing is selected or being dragged.
+  // Window mode: the window under the pointer, while nothing is being dragged.
   const hoverWindow =
-    !selection && !drag && phase === "selecting" && cursor
+    intent === "window" && !drag && phase === "selecting" && cursor
       ? windowAt(windows, toDevice(cursor, scale))
       : null;
   const hoverCss = hoverWindow ? toCss(hoverWindow, scale) : null;
@@ -389,21 +368,35 @@ export function SelectionLayer({
       onPointerCancel={onPointerUp}
       onDoubleClick={onDoubleClick}
     >
-      {!css && <div className="dim-full" />}
+      {!css && !hoverCss && intent !== "text" && <div className="dim-full" />}
+      {intent === "text" && (
+        <TextSelectLayer frame={frame} scale={scale} pixelSource={pixelSource} />
+      )}
       {intent === "edit" && phase === "selecting" && !css && (
         <div className="scroll-hint" data-testid="select-hint">
-          {`Drag to select an area · click a window · ${services.isMac ? "⌘A" : "Ctrl+A"} whole screen · Z magnifier · Esc cancel · ? all shortcuts`}
+          {[
+            "Drag to select an area",
+            `${services.isMac ? "⌘A" : "Ctrl+A"} whole screen`,
+            services.windowShortcut && `${services.windowShortcut} window`,
+            services.textShortcut && `${services.textShortcut} copy text`,
+            "Z magnifier",
+            "Esc cancel",
+            "? all shortcuts",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </div>
       )}
-      {intent !== "edit" && phase === "selecting" && (
-        <div className="scroll-hint" role="status" data-testid="scroll-hint">
-          {intent === "scroll"
-            ? "Scrolling capture: select the area to scroll, then press Enter"
-            : intent === "record"
-              ? "Record GIF: select the area to record, then press Enter"
-              : "Copy text: select the area with the text"}
-        </div>
-      )}
+      {(intent === "scroll" || intent === "record" || intent === "window") &&
+        phase === "selecting" && (
+          <div className="scroll-hint" role="status" data-testid="scroll-hint">
+            {intent === "scroll"
+              ? "Scrolling capture: select the area to scroll, then press Enter"
+              : intent === "record"
+                ? "Record GIF: select the area to record, then press Enter"
+                : "Capture window: click a window · or drag an area · Esc cancel"}
+          </div>
+        )}
       {hoverWindow && hoverCss && (
         <div
           className="selection-box window-hint"

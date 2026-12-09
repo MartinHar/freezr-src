@@ -9,9 +9,13 @@ import { expect, test } from "./support/fixtures";
 const FRONT = { x: 400, y: 300, width: 800, height: 600 };
 const BACK = { x: 200, y: 200, width: 1600, height: 1000 };
 
-async function open(page: Page) {
+type Ipc = { emit: (event: string) => Promise<void> };
+
+/** Open the overlay and press the Capture window hotkey (⌥⇧W). */
+async function open(page: Page, ipc: Ipc) {
   await page.goto("/?windows=1");
   await expect(page.getByTestId("selection-layer")).toBeVisible();
+  await ipc.emit("window-hotkey");
 }
 
 /** Hover until the window list has arrived and the hint shows. */
@@ -34,8 +38,8 @@ async function box(locator: ReturnType<Page["getByTestId"]>) {
   };
 }
 
-test("hovering highlights the front-most window under the pointer", async ({ page }) => {
-  await open(page);
+test("hovering highlights the front-most window under the pointer", async ({ page, ipc }) => {
+  await open(page, ipc);
   const hint = await hover(page, 300, 250);
   expect(await box(hint)).toEqual(FRONT);
   await expect(page.getByTestId("selection-label")).toHaveText("800 × 600");
@@ -53,7 +57,7 @@ test("a click selects exactly that window and shows the toolbar", async ({
   overlay,
   ipc,
 }) => {
-  await open(page);
+  await open(page, ipc);
   await hover(page, 300, 250);
   await page.mouse.down();
   await page.mouse.up();
@@ -65,16 +69,16 @@ test("a click selects exactly that window and shows the toolbar", async ({
   await expect(page.getByTestId("window-hint")).toBeHidden();
 });
 
-test("dragging over a window still selects a free area", async ({ page, overlay }) => {
-  await open(page);
+test("dragging over a window still selects a free area", async ({ page, overlay, ipc }) => {
+  await open(page, ipc);
   await hover(page, 300, 250);
   await overlay.drag([300, 250], [500, 400]);
   await expect(overlay.editor).toBeVisible();
   expect(await overlay.selectionRect()).toEqual({ x: 600, y: 500, width: 400, height: 300 });
 });
 
-test("a click on the empty desktop selects nothing", async ({ page, overlay }) => {
-  await open(page);
+test("a click on the empty desktop selects nothing", async ({ page, overlay, ipc }) => {
+  await open(page, ipc);
   await hover(page, 300, 250);
   await page.mouse.move(1000, 700);
   await page.mouse.down();
@@ -83,13 +87,16 @@ test("a click on the empty desktop selects nothing", async ({ page, overlay }) =
   await expect(overlay.editor).toBeHidden();
 });
 
-test("Copy text hotkey + click on a window copies that window's text", async ({ page, ipc }) => {
-  await open(page);
-  await ipc.emit("text-hotkey");
-  await hover(page, 300, 250);
+test("without the hotkey, hovering highlights no window", async ({ page, overlay }) => {
+  await page.goto("/?windows=1");
+  await expect(page.getByTestId("selection-layer")).toBeVisible();
+  await page.mouse.move(299, 250);
+  await page.mouse.move(300, 250);
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("window-hint")).toBeHidden();
+  // A click there selects nothing either.
   await page.mouse.down();
   await page.mouse.up();
-  await expect
-    .poll(() => ipc.calls("copyImageText"))
-    .toEqual([[{ width: 800, height: 600, bytes: 800 * 600 * 4 }, 1]]);
+  await expect(overlay.editor).toBeHidden();
+  await expect(page.getByText(/Drag to select an area/)).toBeVisible();
 });

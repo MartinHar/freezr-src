@@ -50,48 +50,70 @@ test("redacted text is not sent for recognition", async ({ page, overlay, ipc })
   expect(await ipc.exportedPixel(700, 600)).toEqual(frameColor(900, 800));
 });
 
-test("Copy text hotkey: the text is copied on mouse-up, without the toolbar", async ({
+// Select text with the cursor (⌥⇧T). The harness reads FIXTURE_WORDS (device
+// pixels, scale 2): row 1 "Hello" CSS x 100–190 and "world" 200–300 at y
+// 100–130; row 2 "Second" 100–220, "line" 230–300, "here" 310–385 at y 160–190.
+
+async function readyText(page: import("@playwright/test").Page) {
+  const layer = page.getByTestId("text-select");
+  await expect(layer).toHaveAttribute("data-status", "ready");
+  return layer;
+}
+
+function selectedTexts(calls: unknown[][]) {
+  return calls.map((c) => c[2]);
+}
+
+test("Copy text hotkey: the words get a highlight and a drag selects them", async ({
   page,
   overlay,
   ipc,
 }) => {
   await overlay.open();
   await ipc.emit("text-hotkey");
-  await expect(page.getByTestId("scroll-hint")).toContainText("Copy text");
-  await overlay.drag([100, 100], [700, 500]);
-  await expect.poll(() => ipc.calls("copyImageText")).toEqual([[SIZE, 1]]);
-  await expect(overlay.editor).toBeHidden();
+  const layer = await readyText(page);
+  await expect(layer).toHaveAttribute("data-words", "5");
+  await expect(page.getByText(/Drag over the text to select it/)).toBeVisible();
+  // From inside "world" to inside "line".
+  await page.mouse.move(210, 115);
+  await page.mouse.down();
+  await page.mouse.move(240, 150);
+  await page.mouse.move(260, 175);
+  await page.mouse.up();
+  await expect(page.getByTestId("ocr-word-selected")).toHaveCount(3);
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect
+    .poll(async () => selectedTexts(await ipc.calls("copySelectedText")))
+    .toEqual(["world\nSecond line"]);
+  // No area selection or toolbar in this mode.
+  expect(await ipc.calls("copyImageText")).toEqual([]);
 });
 
-test("Copy text hotkey with a selection being adjusted copies it at once", async ({
-  page,
-  overlay,
-  ipc,
-}) => {
-  await overlay.open("arc");
-  await ipc.emit("text-hotkey");
-  await overlay.drag([100, 100], [700, 500]);
-  await expect.poll(() => ipc.count("copyImageText")).toBe(1);
-  // The hotkey again while the toolbar is up (normal capture) copies too.
+test("⌘A selects all the text and the Copy button copies it", async ({ page, overlay, ipc }) => {
   await overlay.open();
-  await overlay.drag([100, 100], [700, 500]);
-  await expect(overlay.editor).toBeVisible();
   await ipc.emit("text-hotkey");
-  await expect.poll(() => ipc.count("copyImageText")).toBe(1);
-  await expect(page.getByTestId("editor")).toBeHidden();
+  await readyText(page);
+  await page.keyboard.press("ControlOrMeta+a");
+  await expect(page.getByTestId("ocr-word-selected")).toHaveCount(5);
+  await page.getByTestId("text-copy").click();
+  await expect
+    .poll(async () => selectedTexts(await ipc.calls("copySelectedText")))
+    .toEqual(["Hello world\nSecond line here"]);
 });
 
-test("no text found: the message shows and the overlay stays", async ({ page, overlay, ipc }) => {
+test("Esc cancels the text selection without copying", async ({ page, overlay, ipc }) => {
   await overlay.open();
   await ipc.emit("text-hotkey");
-  await ipc.failNext(
-    "copyImageText",
-    "No text found here. Select an area with text, or use Copy for the image.",
-  );
-  await overlay.drag([100, 100], [700, 500]);
-  await expect(page.getByRole("alert")).toContainText("No text found");
-  await expect(overlay.selection).toBeVisible();
-  // A new selection tries again.
-  await overlay.drag([150, 150], [600, 400]);
-  await expect.poll(() => ipc.count("copyImageText")).toBe(2);
+  await readyText(page);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => ipc.count("cancelCapture")).toBeGreaterThan(0);
+  expect(await ipc.calls("copySelectedText")).toEqual([]);
+});
+
+test("no text on the screen: the hint says so", async ({ page, ipc }) => {
+  await page.goto("/?words=none");
+  await expect(page.getByTestId("selection-layer")).toBeVisible();
+  await ipc.emit("text-hotkey");
+  await expect(page.getByTestId("text-select")).toHaveAttribute("data-status", "ready");
+  await expect(page.getByText(/No text found on this screen/)).toBeVisible();
 });

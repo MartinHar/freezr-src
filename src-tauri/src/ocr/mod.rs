@@ -9,6 +9,8 @@
 
 use std::fmt;
 
+use serde::Serialize;
+
 use crate::output::RgbaImage;
 
 #[cfg(target_os = "macos")]
@@ -24,6 +26,51 @@ pub struct TextLine {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    /// The line's words with their own boxes (empty: the engine gave none,
+    /// the whole line counts as one word).
+    pub words: Vec<Word>,
+}
+
+/// One word and its box, for selecting text on the frozen screen.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Word {
+    pub text: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Word {
+    fn shift(&mut self, dy: f64, factor: f64) {
+        self.y += dy;
+        self.x *= factor;
+        self.y *= factor;
+        self.width *= factor;
+        self.height *= factor;
+    }
+}
+
+/// Split `text` at whitespace: each word with its UTF-16 range `(start, len)`
+/// (what macOS asks for to measure a word's box).
+pub fn utf16_words(text: &str) -> Vec<(&str, usize, usize)> {
+    let mut out = Vec::new();
+    let mut pos = 0;
+    let mut start: Option<(usize, usize)> = None; // (byte, utf16)
+    for (i, c) in text.char_indices() {
+        if c.is_whitespace() {
+            if let Some((b, u)) = start.take() {
+                out.push((&text[b..i], u, pos - u));
+            }
+        } else if start.is_none() {
+            start = Some((i, pos));
+        }
+        pos += c.len_utf16();
+    }
+    if let Some((b, u)) = start {
+        out.push((&text[b..], u, pos - u));
+    }
+    out
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,9 +123,34 @@ pub fn recognize_text(image: &RgbaImage) -> Result<String, OcrError> {
     recognize_with(&engine, image)
 }
 
-/// [`recognize_text`] with a given engine: scale down if too wide, read the
-/// image tile by tile, and join the lines.
+/// The words in `image` by row, in reading order, using this system's engine.
+/// No text is an empty list, not an error.
+pub fn recognize_words(image: &RgbaImage) -> Result<Vec<Vec<Word>>, OcrError> {
+    #[cfg(target_os = "macos")]
+    let engine = macos::Vision;
+    #[cfg(target_os = "windows")]
+    let engine = windows::WindowsOcr::new()?;
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    return Err(OcrError::Unavailable("unsupported system".into()));
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    Ok(rows(lines_with(&engine, image)?))
+}
+
+/// [`recognize_text`] with a given engine.
 pub fn recognize_with(engine: &dyn Engine, image: &RgbaImage) -> Result<String, OcrError> {
+    let text = layout(lines_with(engine, image)?);
+    if text.is_empty() {
+        Err(OcrError::NoText)
+    } else {
+        Ok(text)
+    }
+}
+
+/// Scale down if too wide, read the image tile by tile; boxes in `image` pixels.
+pub(crate) fn lines_with(
+    engine: &dyn Engine,
+    image: &RgbaImage,
+) -> Result<Vec<TextLine>, OcrError> {
     let (max_w, max_h) = engine.max_size();
     let scaled;
     let (image, factor) = if image.width > max_w {
@@ -93,22 +165,20 @@ pub fn recognize_with(engine: &dyn Engine, image: &RgbaImage) -> Result<String, 
         let tile = crop_rows(image, top, bottom);
         for mut line in engine.recognize(&tile)? {
             line.y += f64::from(top);
+            for word in &mut line.words {
+                word.shift(f64::from(top), factor);
+            }
             lines.push(line);
         }
     }
-    // Back to the caller's pixels (only the order matters, but keep it honest).
+    // Back to the caller's pixels (words were scaled above).
     for line in &mut lines {
         line.x *= factor;
         line.y *= factor;
         line.width *= factor;
         line.height *= factor;
     }
-    let text = layout(lines);
-    if text.is_empty() {
-        Err(OcrError::NoText)
-    } else {
-        Ok(text)
-    }
+    Ok(lines)
 }
 
 /// Row ranges `[top, bottom)` of at most `max_h` rows that cover the image.
@@ -158,7 +228,21 @@ fn crop_rows(image: &RgbaImage, top: u32, bottom: u32) -> RgbaImage {
 
 /// Plain text in reading order: lines whose boxes share most of their height
 /// form one row (joined left to right with a space); rows go top to bottom.
-pub fn layout(mut lines: Vec<TextLine>) -> String {
+pub fn layout(lines: Vec<TextLine>) -> String {
+    rows(lines)
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|w| w.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The words in reading order, grouped by row (see [`layout`]).
+pub fn rows(mut lines: Vec<TextLine>) -> Vec<Vec<Word>> {
     lines.retain(|l| !l.text.trim().is_empty());
     lines.sort_by(|a, b| center(a).total_cmp(&center(b)));
     let mut rows: Vec<Vec<TextLine>> = Vec::new();
@@ -171,13 +255,24 @@ pub fn layout(mut lines: Vec<TextLine>) -> String {
     rows.into_iter()
         .map(|mut row| {
             row.sort_by(|a, b| a.x.total_cmp(&b.x));
-            row.iter()
-                .map(|l| l.text.trim())
-                .collect::<Vec<_>>()
-                .join(" ")
+            row.into_iter()
+                .flat_map(|l| {
+                    if l.words.is_empty() {
+                        vec![Word {
+                            text: l.text.trim().to_string(),
+                            x: l.x,
+                            y: l.y,
+                            width: l.width,
+                            height: l.height,
+                        }]
+                    } else {
+                        l.words
+                    }
+                })
+                .filter(|w| !w.text.trim().is_empty())
+                .collect()
         })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect()
 }
 
 fn center(line: &TextLine) -> f64 {
@@ -200,7 +295,47 @@ mod tests {
             y,
             width,
             height,
+            words: Vec::new(),
         }
+    }
+
+    fn word(text: &str, x: f64) -> Word {
+        Word {
+            text: text.into(),
+            x,
+            y: 50.0,
+            width: 40.0,
+            height: 20.0,
+        }
+    }
+
+    #[test]
+    fn utf16_words_gives_ranges_in_utf16_units() {
+        assert_eq!(
+            utf16_words("  Hi  there "),
+            vec![("Hi", 2, 2), ("there", 6, 5)]
+        );
+        // "é" is one UTF-16 unit, "😀" two.
+        assert_eq!(utf16_words("café 😀x"), vec![("café", 0, 4), ("😀x", 5, 3)]);
+        assert!(utf16_words("   ").is_empty());
+    }
+
+    #[test]
+    fn rows_keep_word_boxes_in_reading_order() {
+        let mut second = line("b c", 300.0, 50.0, 100.0, 20.0);
+        second.words = vec![word("b", 300.0), word("c", 350.0)];
+        let rows = rows(vec![
+            second,
+            line("a", 10.0, 50.0, 40.0, 20.0),
+            line("top", 10.0, 0.0, 40.0, 20.0),
+        ]);
+        let text: Vec<Vec<&str>> = rows
+            .iter()
+            .map(|r| r.iter().map(|w| w.text.as_str()).collect())
+            .collect();
+        assert_eq!(text, vec![vec!["top"], vec!["a", "b", "c"]]);
+        // A line without word boxes is one word with the line's box.
+        assert_eq!(rows[1][0].x, 10.0);
     }
 
     fn white(width: u32, height: u32) -> RgbaImage {

@@ -31,7 +31,8 @@ export function shortcutSheet(
         { keys: fmt(hotkeys.captureRegion), action: "Capture an area" },
         { keys: fmt(hotkeys.captureScrolling), action: "Scrolling capture" },
         { keys: fmt(hotkeys.record), action: "Record a GIF (press again to stop)" },
-        { keys: fmt(hotkeys.captureText), action: "Copy the text in an area" },
+        { keys: fmt(hotkeys.captureText), action: "Select and copy text on the screen" },
+        { keys: fmt(hotkeys.captureWindow), action: "Capture one window" },
         { keys: fmt(hotkeys.openHistory), action: "Open History" },
       ]
     : [];

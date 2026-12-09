@@ -73,7 +73,7 @@ strip = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSData", "NSString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSData", "NSRange", "NSString"] }
 screencapturekit = { version = "11", features = ["macos_14_0"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

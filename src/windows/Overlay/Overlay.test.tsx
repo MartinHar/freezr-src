@@ -32,6 +32,9 @@ vi.mock("../../lib/ipc", () => ({
   }),
   copyImageText: vi.fn(async () => {}),
   getWindowRects: vi.fn(async () => null),
+  onWindowHotkey: vi.fn(async () => () => {}),
+  recognizeWords: vi.fn(async () => []),
+  copySelectedText: vi.fn(async () => {}),
   setSettings: vi.fn(async () => ({})),
   copyText: vi.fn(async () => {}),
   getFrozenFrame: vi.fn(async () => null),
@@ -55,6 +58,7 @@ const META: FrameMeta = {
   scrolling: false,
   recording: false,
   text: false,
+  window: false,
 };
 
 const putImageData = vi.fn();

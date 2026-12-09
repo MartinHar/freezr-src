@@ -11,7 +11,8 @@ Default shortcuts are listed below. If you changed them, use your own.
 | Capture | ⇧⌘X | Ctrl+Shift+X |
 | Scrolling capture | ⌥⇧S | Alt+Shift+S |
 | Record GIF | ⌥⇧R | Alt+Shift+R |
-| Copy text | ⌥⇧T | Alt+Shift+T |
+| Select and copy text | ⌥⇧T | Alt+Shift+T |
+| Capture one window | ⌥⇧W | Alt+Shift+W |
 | History | ⌥⇧H | Alt+Shift+H |
 
 ---
@@ -76,18 +77,23 @@ Copy a capture with arrows, text and a blur (⌘C in the editor), then paste it 
 
 ### Capture one window (step 15)
 
-- [ ] With Safari and Finder open, press ⇧⌘X and move the pointer without clicking. → Each window under the pointer is outlined (accent colour) with its size; where windows overlap, the front one wins. Menu bar, Dock and desktop are never outlined.
+- [ ] Press ⇧⌘X and move the pointer over windows. → No window is outlined (window mode is off without its hotkey); the hint mentions ⌥⇧W.
+- [ ] With Safari and Finder open, press ⌥⇧W and move the pointer without clicking. → Each window under the pointer is outlined (accent colour) with its size; where windows overlap, the front one wins. Menu bar, Dock and desktop are never outlined.
 - [ ] Click a window. → The toolbar appears on exactly that window; Copy, then paste: the window edge to edge, no desktop around it.
 - [ ] A window partly off screen, or across two monitors. → Only its part on the clicked display is selected.
-- [ ] Drag over a window. → A free area is selected as before. Esc still cancels.
-- [ ] ⌥⇧T, then click a window. → Its text is copied.
+- [ ] In window mode, drag over a window. → A free area is selected as before. Esc still cancels.
+- [ ] Press ⇧⌘X, then ⌥⇧W while the overlay is open. → Switches to window mode.
+- [ ] Settings → Shortcuts shows "Capture window"; change it and use the new combo. → Works.
 - [ ] Note: anything covering the window at the moment of the capture is in the image, and the window shadow is not.
 
 ### Copy text (OCR, step 14)
 
 - [ ] Capture a paragraph of a web page, then click toolbar **Copy text** (bar / island: the button left of Copy; Arc / Radial: More → Copy text), then paste in Notes. → Same text, line breaks in place, toast "Text copied", the capture is in History.
 - [ ] Capture, then press ⇧⌘C. → Same as above.
-- [ ] Press ⌥⇧T and drag over text. → The text is copied on mouse-up; no toolbar appears.
+- [ ] Press ⌥⇧T with a web page on screen. → "Reading the text on this screen…", then every word gets a faint highlight and the hint "Drag over the text to select it".
+- [ ] Drag from the middle of one line to the middle of the next. → Only the words you crossed are highlighted strongly; a Copy button appears. ⌘C (or Enter, or the button), paste in Notes. → Exactly those words, with the line break.
+- [ ] ⌥⇧T, ⌘A, ⌘C. → All the text on the screen. Double-click a line → that line. Shift-click → extends the selection. Esc → cancels, nothing copied.
+- [ ] ⌥⇧T on an empty desktop. → "No text found on this screen".
 - [ ] Capture with the toolbar up, then press ⌥⇧T. → The text of the current selection is copied.
 - [ ] Text in Russian, German, French (no setting changed). → Recognised. Note which languages fail (Armenian probably does).
 - [ ] Redact one word, then Copy text. → That word is not in the pasted text.
@@ -150,12 +156,13 @@ Setup: a build from the CI artifact or `npm run tauri build` on Windows. Status:
 
 ### Capture one window
 
-- [ ] Ctrl+Shift+X, hover windows (Explorer, Edge), click one. → Exactly that window, without the invisible resize border; the taskbar and desktop are never outlined. Try at 100 % and 150 % display scaling.
+- [ ] Alt+Shift+W, hover windows (Explorer, Edge), click one. → Exactly that window, without the invisible resize border; the taskbar and desktop are never outlined. Try at 100 % and 150 % display scaling.
 
 ### Copy text (OCR)
 
 - [ ] Capture text, then toolbar Copy text, then paste in Notepad. → Same text. If it says "not available", add an OCR language in Settings → Time & language → Language and try again.
-- [ ] Alt+Shift+T, drag over text. → Copied on mouse-up.
+- [ ] Alt+Shift+T, drag over words, Ctrl+C. → Exactly the selected words are pasted.
+- [ ] Alt+Shift+W, hover and click a window. → That window is selected; without Alt+Shift+W no window is outlined.
 - [ ] History → Copy text on a card. → Text copied.
 - [ ] A long scrolling capture → Copy text. → All the text (Windows reads at most about 2600 px at a time; tiles must join cleanly).
 

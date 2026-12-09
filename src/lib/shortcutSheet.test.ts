@@ -6,6 +6,7 @@ const HOTKEYS = {
   captureRegion: "CmdOrCtrl+Shift+X",
   captureScrolling: "Alt+Shift+S",
   captureText: "Alt+Shift+T",
+  captureWindow: "Alt+Shift+W",
   record: "Alt+Shift+R",
   openHistory: "Alt+Shift+H",
 };
@@ -34,7 +35,7 @@ describe("shortcutSheet", () => {
       "Shift+Ctrl+S",
     ]);
     const anywhere = sheet.find((s) => s.title === "Anywhere")!;
-    expect(anywhere.entries.find((e) => e.action.startsWith("Copy the text"))?.keys).toBe(
+    expect(anywhere.entries.find((e) => e.action.startsWith("Select and copy text"))?.keys).toBe(
       "Alt+Shift+T",
     );
     const history = sheet.find((s) => s.title === "History")!;

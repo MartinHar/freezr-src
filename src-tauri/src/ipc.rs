@@ -462,6 +462,90 @@ pub async fn copy_image_text(
     Ok(())
 }
 
+/// The words on a frozen display, by row in reading order, with boxes in the
+/// image's pixels (text selection, SPEC F12). No text: an empty list.
+#[tauri::command]
+pub async fn recognize_words(
+    request: tauri::ipc::Request<'_>,
+) -> Result<Vec<Vec<crate::ocr::Word>>, String> {
+    let (image, _) = read_image(&request)?;
+    tauri::async_runtime::spawn_blocking(move || crate::ocr::recognize_words(&image))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// Copy the text the user selected on the frozen screen (header `x-text`,
+/// percent-encoded), record the area around it in history, close the
+/// overlay and confirm with a toast.
+#[tauri::command]
+pub async fn copy_selected_text(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let text = request
+        .headers()
+        .get("x-text")
+        .and_then(|v| v.to_str().ok())
+        .and_then(percent_decode)
+        .filter(|t| !t.trim().is_empty())
+        .ok_or("Select some text first.")?;
+    let (image, display) = read_image(&request)?;
+    set_clipboard_text(text)?;
+    let saving = saving_settings(&app)?;
+    let image = sized_for_saving(&app, image, display, &saving);
+    record_in_history(&app, &window, image, None);
+    finish_with_toast(
+        &app,
+        &window,
+        display,
+        toast::ToastPayload {
+            message: "Text copied".into(),
+            reveal_path: None,
+        },
+    );
+    Ok(())
+}
+
+/// Decode `encodeURIComponent` output (UTF-8 `%XX` escapes).
+fn percent_decode(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+#[cfg(test)]
+mod percent_tests {
+    use super::percent_decode;
+
+    #[test]
+    fn decodes_encode_uri_component_output() {
+        assert_eq!(
+            percent_decode("Hello%20world").as_deref(),
+            Some("Hello world")
+        );
+        assert_eq!(
+            percent_decode("a%0Ab%20%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82").as_deref(),
+            Some("a\nb привет")
+        );
+        assert_eq!(percent_decode("100%25").as_deref(), Some("100%"));
+        assert_eq!(percent_decode("bad%2"), None);
+        assert_eq!(percent_decode("%FF"), None);
+    }
+}
+
 /// Save the flattened image. With the header `x-save-as: 1` a native dialog
 /// asks for the path first; cancelling it returns `None` and keeps the overlay.
 /// On success the overlay closes and a toast offers "Show".

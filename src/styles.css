@@ -1236,7 +1236,32 @@ html[data-window="overlay"] body {
   box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
 }
 
-/* The window under the pointer before anything is selected (SPEC F13). */
+/* "Copy text" mode: recognised words can be selected like text (SPEC F12). */
+.text-select {
+  position: fixed;
+  inset: 0;
+}
+
+.ocr-word {
+  position: absolute;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none;
+}
+
+.ocr-word-selected {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+.text-copy {
+  position: absolute;
+  gap: var(--space-1);
+  padding: 0 var(--space-3);
+  box-shadow: var(--chrome-shadow);
+}
+
+/* The window under the pointer in "Capture window" mode (SPEC F13). */
 .window-hint {
   outline: 2px solid var(--accent);
   outline-offset: -2px;

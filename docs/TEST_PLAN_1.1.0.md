@@ -1,7 +1,7 @@
 # Freezr 1.1.0 — manual test plan
 
 **Build under test:** `src-tauri/target/release/bundle/dmg/Freezr_1.1.0_aarch64.dmg` (Apple Silicon, ad-hoc signed), or the same file from the GitHub release.
-**New in 1.1.0:** Copy text (OCR), the Copy text hotkey, Capture one window, and a fix for the ring toolbar menus.
+**New in 1.1.0:** Copy text (OCR), selecting text on the screen with the cursor (⌥⇧T), Capture one window (⌥⇧W), and a fix for the ring toolbar menus.
 **Estimated time:** about 60 minutes for sections 1–6, plus 20 minutes for section 7 (Windows) if you have a PC.
 
 Mark each case **✅ pass**, **❌ fail** (write what happened), or **— not run**. For failures, note the exact steps, what you expected, what happened, and if possible a screenshot (taken with another tool) or a screen recording.
@@ -22,7 +22,8 @@ Mark each case **✅ pass**, **❌ fail** (write what happened), or **— not ru
 | Capture an area | ⇧⌘X |
 | Scrolling capture | ⌥⇧S |
 | Record GIF | ⌥⇧R |
-| **Copy text (new)** | **⌥⇧T** |
+| **Select and copy text on the screen (new)** | **⌥⇧T** |
+| **Capture one window (new)** | **⌥⇧W** |
 | Open History | ⌥⇧H |
 | Copy text in the toolbar / History (new) | ⇧⌘C |
 
@@ -48,7 +49,7 @@ Open these before you start:
 | 1.2 | Open Freezr from Applications. If macOS blocks it, use System Settings → Privacy & Security → "Open Anyway" (README steps). | Freezr starts and the menu bar icon appears. | |
 | 1.3 | Press ⇧⌘X. If macOS asks for Screen Recording permission again, grant it and restart Freezr. | After the permission is granted, the screen freezes and the selection hint shows. (A new prompt after an update is expected for unsigned builds.) | |
 | 1.4 | Menu bar icon → Settings → Advanced. | Shows "Freezr 1.1.0". | |
-| 1.5 | Settings → Shortcuts. | Lists Capture region, Scrolling capture, Record GIF, **Copy text (⌥⇧T)**, Open history. Your earlier custom shortcuts are kept. | |
+| 1.5 | Settings → Shortcuts. | Lists Capture region, Scrolling capture, Record GIF, **Copy text (⌥⇧T)**, **Capture window (⌥⇧W)**, Open history. Your earlier custom shortcuts are kept. | |
 | 1.6 | Open History (⌥⇧H). | Captures from before the update are still there. | |
 
 ## 2. Copy text from the selection toolbar
@@ -70,23 +71,32 @@ Open these before you start:
 | 2.13 | After 2.12, adjust the selection over text and Copy text again. | It works. | |
 | 2.14 | Press Esc during "Reading text…" on a large area. | The overlay closes and nothing crashes. Note whether the text was copied anyway. | |
 
-## 3. Copy text hotkey (⌥⇧T)
+## 3. Select text with the cursor (⌥⇧T)
+
+Works like Live Text in Preview: Freezr reads all the text on the screen, then you select the words you want with the mouse.
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
-| 3.1 | Press **⌥⇧T**. | The screen freezes. The hint at the top says "Copy text: select the area with the text". | |
-| 3.2 | Drag over a paragraph and release the mouse. | The text is copied **right after mouse-up**, with no toolbar. The toast says "Text copied". Paste in Notes to check. | |
-| 3.3 | ⌥⇧T, then ⌘A (whole screen). | All the text on the screen is copied (a long result). | |
-| 3.4 | ⌥⇧T, then drag over an empty area. | "No text found…". The overlay stays open, and a new drag tries again. | |
-| 3.5 | ⇧⌘X, select an area (the toolbar appears), then press ⌥⇧T. | The text of the current selection is copied. | |
-| 3.6 | ⇧⌘X, then press ⌥⇧T **before** selecting anything. | The hint switches to "Copy text…", and the next drag copies text. | |
-| 3.7 | Settings → Shortcuts → change Copy text to another combo (for example ⌃⌥T). Try the old and the new one. | The old combo does nothing; the new one works. Change it back afterwards. | |
-| 3.8 | Try to set Copy text to ⇧⌘X (already used). | An error says the combo is used by "Capture region". | |
-| 3.9 | Press `?` in the overlay. | The shortcut sheet lists "Copy the text in an area" (⌥⇧T) and "Copy text" (⇧⌘C). | |
+| 3.1 | Open a web article. Press **⌥⇧T**. | The screen freezes. The hint says "Reading the text on this screen…", then "Drag over the text to select it · ⌘A all · ⌘C copy · Esc cancel". Every word gets a faint accent-coloured highlight. The pointer is a text cursor over words. | |
+| 3.2 | Press the mouse in the middle of one line and drag to the middle of the next line, then release. | Only the words from the start word to the end word are strongly highlighted (like selecting text in a document). A **Copy** button appears next to the selection. Nothing is copied yet. | |
+| 3.3 | Press **⌘C**. Paste in Notes. | Exactly the selected words; the line break is kept. Toast "Text copied". The overlay closes. The capture is in History. | |
+| 3.4 | ⌥⇧T, select some words, then press **Enter** (or click the **Copy** button). | Same as 3.3. | |
+| 3.5 | ⌥⇧T, select words, then **Shift-click** a word further on. | The selection extends to that word. | |
+| 3.6 | ⌥⇧T, **double-click** a word. | The whole line is selected. | |
+| 3.7 | ⌥⇧T, **⌘A**, ⌘C. | All the text on the screen is copied. | |
+| 3.8 | ⌥⇧T, select words, then **Esc**. | The overlay closes; the clipboard is unchanged. | |
+| 3.9 | ⌥⇧T on an empty desktop or a photo with no text. | "No text found on this screen · Esc cancel". | |
+| 3.10 | ⇧⌘X, select an area (the toolbar appears), then press ⌥⇧T. | The text of the current selection is copied (the area way still works). | |
+| 3.11 | ⇧⌘X, then press ⌥⇧T **before** selecting anything. | Switches to text selection (as in 3.1). | |
+| 3.12 | External monitor: press ⌥⇧T with text on both displays. | Text is highlighted on both; select and copy on either. | |
+| 3.13 | Settings → Shortcuts → change Copy text to another combo (for example ⌃⌥T). Try the old and the new one. | The old combo does nothing; the new one works. Change it back afterwards. | |
+| 3.14 | Try to set Copy text to ⇧⌘X (already used). | An error says the combo is used by "Capture region". | |
+| 3.15 | Press `?` in the overlay. | The shortcut sheet lists "Select and copy text on the screen" (⌥⇧T), "Capture one window" (⌥⇧W) and "Copy text" (⇧⌘C). | |
+| 3.16 | ⇧⌘X and read the hint at the top. | "Drag to select an area · ⌘A whole screen · ⌥⇧W window · ⌥⇧T copy text · Z magnifier · Esc cancel · ? all shortcuts". | |
 
 ## 4. Text recognition quality
 
-Use the hotkey (⌥⇧T + drag) and paste each result in Notes. Rate each one: **good** (0–1 mistakes), **usable** (a few mistakes), or **poor**.
+Use ⌥⇧T, select the text (or ⌘A), ⌘C and paste each result in Notes. Rate each one: **good** (0–1 mistakes), **usable** (a few mistakes), or **poor**.
 
 | ID | Content | Rating / notes |
 |---|---|---|
@@ -117,26 +127,27 @@ Use the hotkey (⌥⇧T + drag) and paste each result in Notes. Rate each one: *
 | 5.8 | Select 2 cards and press ⇧⌘C. | Message: "Copy text works on one capture at a time." | |
 | 5.9 | Copy text on a history item with no text (for example a photo). | Red message "No text found…". | |
 
-## 6. Capture one window
+## 6. Capture one window (⌥⇧W)
+
+Window mode is **only on after its hotkey**. A normal capture (⇧⌘X) never outlines windows.
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
-| 6.1 | Arrange Safari, Finder and Notes so they overlap. Press ⇧⌘X and **move the mouse without clicking**. | The window under the pointer gets an accent-coloured outline with a light tint, the rest of the screen is dimmed, and its size (for example "2400 × 1600") shows. The hint mentions "click a window". | |
-| 6.2 | Move over an area where two windows overlap. | The **front** window is outlined. | |
-| 6.3 | Move over the menu bar, the Dock and the empty desktop. | Nothing is outlined. | |
+| 6.1 | Press ⇧⌘X and move the mouse over windows. | **No** window is outlined. The hint mentions "⌥⇧W window". | |
+| 6.2 | Arrange Safari, Finder and Notes so they overlap. Press **⌥⇧W** and **move the mouse without clicking**. | The window under the pointer gets an accent-coloured outline with a light tint, the rest is dimmed, and its size shows. The hint says "Capture window: click a window · or drag an area · Esc cancel". | |
+| 6.3 | Move over an area where two windows overlap. | The **front** window is outlined. Menu bar, Dock and desktop are never outlined. | |
 | 6.4 | Click once on Safari (no drag). | The selection becomes exactly the Safari window and the toolbar appears. | |
-| 6.5 | Click **Copy** and paste into Notes or Preview (File → New from Clipboard). | The image is the window edge to edge: no desktop strip, nothing cut off. The window shadow is not included (expected). | |
-| 6.6 | Capture a window with a dialog or another window partly covering it. | The covering part is in the image (expected: it's the frozen screen). | |
-| 6.7 | Move a window partly off the screen, then capture it by clicking. | Only the visible part is selected. | |
-| 6.8 | **External monitor:** put a window across both displays, then click it on each display. | On each display, only that display's part is selected. | |
-| 6.9 | ⇧⌘X, then **drag** starting inside a window. | A free area is selected as before, not the window. | |
-| 6.10 | Select an area, then hover windows. | No window outline while a selection exists. Clicking outside keeps the current selection (same as 1.0). | |
-| 6.11 | ⇧⌘X, click a window, then Esc. | Esc cancels the whole capture (as before). | |
-| 6.12 | **⌥⇧T, then click a window.** | That window's text is copied. | |
-| 6.13 | ⌥⇧S (scrolling capture), then click a window and press Enter. | Scrolling capture starts with the window's area. | |
-| 6.14 | ⌥⇧R (record), then click a window and press Enter. | The countdown starts and the window's area is recorded. | |
-| 6.15 | Full-screen app (for example Safari in full screen), then ⇧⌘X and hover. | The full-screen window is outlined and can be selected. | |
-| 6.16 | Small windows (a Finder info window, a Calculator). | They are outlined and selectable. Note any window that cannot be picked. | |
+| 6.5 | Click **Copy** and paste into Notes or Preview (File → New from Clipboard). | The window edge to edge: no desktop strip, nothing cut off. The window shadow is not included (expected). | |
+| 6.6 | Capture a window with another window partly covering it. | The covering part is in the image (expected: it's the frozen screen). | |
+| 6.7 | Move a window partly off the screen, then capture it. | Only the visible part is selected. | |
+| 6.8 | **External monitor:** a window across both displays; ⌥⇧W, click it on each display. | On each display, only that display's part is selected. | |
+| 6.9 | ⌥⇧W, then **drag** starting inside a window. | A free area is selected, not the window. | |
+| 6.10 | ⌥⇧W, click on the empty desktop. | Nothing is selected; the overlay stays. | |
+| 6.11 | ⇧⌘X, then press **⌥⇧W** while the overlay is open (nothing selected). | Switches to window mode (outline on hover). | |
+| 6.12 | ⌥⇧W, click a window, then Esc. | Esc cancels the whole capture. | |
+| 6.13 | Full-screen app (Safari in full screen), then ⌥⇧W and hover. | The full-screen window is outlined and can be selected. | |
+| 6.14 | Small windows (a Finder info window, Calculator). | Outlined and selectable. Note any window that cannot be picked. | |
+| 6.15 | Settings → Shortcuts → change Capture window to another combo, try old and new; then try setting it to ⌥⇧T. | Old does nothing, new works; ⌥⇧T is refused as used by "Copy text". Change it back. | |
 
 ## 7. Ring toolbar menu fix
 
@@ -165,8 +176,8 @@ Install `Freezr_1.1.0_x64-setup.exe` from the GitHub release.
 | ID | Steps | Expected | Result |
 |---|---|---|---|
 | 9.1 | Ctrl+Shift+X → select text → Copy text → paste in Notepad. | Text copied. If it says "not available", add an OCR language (Settings → Time & language → Language) and retry. | |
-| 9.2 | Alt+Shift+T → drag over text. | Copied on mouse-up. | |
-| 9.3 | Ctrl+Shift+X → hover Explorer / Edge windows → click one. | Exactly that window, without the invisible resize border. The taskbar and desktop are not outlined. | |
+| 9.2 | Alt+Shift+T → words highlighted → drag over some → Ctrl+C → paste in Notepad. | Exactly the selected words. | |
+| 9.3 | Ctrl+Shift+X → hover windows: none outlined. Then **Alt+Shift+W** → hover Explorer / Edge windows → click one. | Exactly that window, without the invisible resize border. The taskbar and desktop are not outlined. | |
 | 9.4 | Repeat 9.3 with display scaling at 150 %. | The outline matches the window exactly. | |
 | 9.5 | History → Copy text on a card. | Text copied. | |
 

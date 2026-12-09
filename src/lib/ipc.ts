@@ -16,6 +16,7 @@ export interface Settings {
     captureScrolling: string;
     record: string;
     captureText: string;
+    captureWindow: string;
     openHistory: string;
   };
   saving: {
@@ -72,7 +73,12 @@ export type SettingsPatch = {
 };
 
 export type HotkeyAction =
-  "capture_region" | "capture_scrolling" | "record" | "capture_text" | "open_history";
+  | "capture_region"
+  | "capture_scrolling"
+  | "record"
+  | "capture_text"
+  | "capture_window"
+  | "open_history";
 
 /** One row of Settings → Shortcuts. */
 export interface HotkeyStatus {
@@ -147,8 +153,10 @@ export interface FrameMeta {
   scrolling: boolean;
   /** Started with the record hotkey: confirming the selection records it. */
   recording: boolean;
-  /** Started with the "Copy text" hotkey: the selection's text is copied on mouse-up. */
+  /** Started with the "Copy text" hotkey: the text on the screen can be selected. */
   text: boolean;
+  /** Started with the "Capture window" hotkey: a click picks a window. */
+  window: boolean;
 }
 
 /**
@@ -309,6 +317,32 @@ export function copyImage(image: RawImage, displayId: number): Promise<void> {
 export function copyImageText(image: RawImage, displayId: number): Promise<void> {
   const { bytes, headers } = imageRequest(image, displayId);
   return invoke<void>("copy_image_text", bytes, { headers });
+}
+
+/** A recognised word and its box, in device pixels of the frame. */
+export interface OcrWord {
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The words on a frozen screen, by row in reading order (empty: no text). */
+export function recognizeWords(image: RawImage, displayId: number): Promise<OcrWord[][]> {
+  const { bytes, headers } = imageRequest(image, displayId);
+  return invoke<OcrWord[][]>("recognize_words", bytes, { headers });
+}
+
+/**
+ * Copy text selected on the frozen screen. `image` is the area around it,
+ * recorded in History. On success Rust closes the overlay ("Text copied").
+ */
+export function copySelectedText(text: string, image: RawImage, displayId: number): Promise<void> {
+  const { bytes, headers } = imageRequest(image, displayId, {
+    "x-text": encodeURIComponent(text),
+  });
+  return invoke<void>("copy_selected_text", bytes, { headers });
 }
 
 /**
@@ -530,6 +564,11 @@ export function onRecordHotkey(handler: () => void): Promise<UnlistenFn> {
 /** The "Copy text" hotkey while an overlay is open: copy the selection's text. */
 export function onTextHotkey(handler: () => void): Promise<UnlistenFn> {
   return listen<null>("text-hotkey", () => handler());
+}
+
+/** The "Capture window" hotkey while an overlay is open: pick a window. */
+export function onWindowHotkey(handler: () => void): Promise<UnlistenFn> {
+  return listen<null>("window-hotkey", () => handler());
 }
 
 // ---------------------------------------------------------------------------

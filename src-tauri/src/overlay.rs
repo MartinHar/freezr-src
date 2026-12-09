@@ -52,8 +52,10 @@ pub struct CaptureState {
     scrolling: AtomicBool,
     /// Started with the record hotkey: confirming the selection records.
     recording: AtomicBool,
-    /// Started with the "Copy text" hotkey: the selection's text is copied.
+    /// Started with the "Copy text" hotkey: text on the screen can be selected.
     text: AtomicBool,
+    /// Started with the "Capture window" hotkey: a click picks a window.
+    window: AtomicBool,
     /// App windows of the current session per display (SPEC F13), front to back.
     windows: Mutex<(SessionId, HashMap<DisplayId, Vec<PixelRect>>)>,
 }
@@ -81,6 +83,7 @@ impl CaptureState {
             scrolling: AtomicBool::new(false),
             recording: AtomicBool::new(false),
             text: AtomicBool::new(false),
+            window: AtomicBool::new(false),
             windows: Mutex::new((0, HashMap::new())),
         }
     }
@@ -106,6 +109,8 @@ pub struct FrameMeta {
     pub recording: bool,
     /// Started with the "Copy text" hotkey (SPEC F12).
     pub text: bool,
+    /// Started with the "Capture window" hotkey (SPEC F13).
+    pub window: bool,
 }
 
 /// Start a capture unless one is already running or shown.
@@ -128,6 +133,11 @@ pub fn trigger_text_capture(app: &AppHandle) {
     trigger(app, Intent::Text);
 }
 
+/// "Capture window" hotkey: freeze, then a click picks a window.
+pub fn trigger_window_capture(app: &AppHandle) {
+    trigger(app, Intent::Window);
+}
+
 /// What confirming the selection does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Intent {
@@ -135,6 +145,7 @@ enum Intent {
     Scroll,
     Record,
     Text,
+    Window,
 }
 
 fn trigger(app: &AppHandle, intent: Intent) {
@@ -159,6 +170,9 @@ fn trigger(app: &AppHandle, intent: Intent) {
         .recording
         .store(intent == Intent::Record, Ordering::SeqCst);
     state.text.store(intent == Intent::Text, Ordering::SeqCst);
+    state
+        .window
+        .store(intent == Intent::Window, Ordering::SeqCst);
     let app = app.clone();
     std::thread::spawn(move || run_capture(&app, session));
 }
@@ -205,6 +219,7 @@ fn run_capture(app: &AppHandle, session: SessionId) {
     let scrolling = state.scrolling.load(Ordering::SeqCst);
     let recording = state.recording.load(Ordering::SeqCst);
     let text = state.text.load(Ordering::SeqCst);
+    let window = state.window.load(Ordering::SeqCst);
     let metas: Vec<FrameMeta> = frames
         .iter()
         .map(|f| FrameMeta {
@@ -218,6 +233,7 @@ fn run_capture(app: &AppHandle, session: SessionId) {
             scrolling,
             recording,
             text,
+            window,
         })
         .collect();
     let displays: Vec<DisplayInfo> = frames.iter().map(|f| f.display.clone()).collect();
@@ -636,6 +652,7 @@ pub fn frozen_frame(app: &AppHandle, display_id: DisplayId) -> Option<FrameMeta>
         scrolling: state.scrolling.load(Ordering::SeqCst),
         recording: state.recording.load(Ordering::SeqCst),
         text: state.text.load(Ordering::SeqCst),
+        window: state.window.load(Ordering::SeqCst),
     })
 }
 

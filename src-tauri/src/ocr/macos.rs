@@ -7,9 +7,9 @@ use std::ptr;
 use objc2::rc::{Allocated, Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{msg_send, sel};
-use objc2_foundation::{NSData, NSRect, NSString};
+use objc2_foundation::{NSData, NSRange, NSRect, NSString};
 
-use super::{Engine, OcrError, TextLine};
+use super::{Engine, OcrError, TextLine, Word};
 use crate::output::RgbaImage;
 use crate::settings::ImageFormat;
 
@@ -108,13 +108,43 @@ fn recognize_png(png: &[u8], width: u32, height: u32) -> Result<Vec<TextLine>, O
                 continue;
             };
             // Normalised, origin at the bottom left.
+            let to_pixels = |r: NSRect| {
+                (
+                    r.origin.x * w,
+                    (1.0 - r.origin.y - r.size.height) * h,
+                    r.size.width * w,
+                    r.size.height * h,
+                )
+            };
             let rect: NSRect = msg_send![observation, boundingBox];
+            let (x, y, width, height) = to_pixels(rect);
+            // Each word's own box, for selecting text on the screen.
+            let mut words = Vec::new();
+            for (word, start, len) in super::utf16_words(&text) {
+                let range = NSRange::new(start, len);
+                let mut error: *mut AnyObject = ptr::null_mut();
+                let boxed: *mut AnyObject =
+                    msg_send![best, boundingBoxForRange: range, error: &mut error];
+                if boxed.is_null() {
+                    continue;
+                }
+                let r: NSRect = msg_send![boxed, boundingBox];
+                let (x, y, width, height) = to_pixels(r);
+                words.push(Word {
+                    text: word.to_string(),
+                    x,
+                    y,
+                    width,
+                    height,
+                });
+            }
             lines.push(TextLine {
                 text,
-                x: rect.origin.x * w,
-                y: (1.0 - rect.origin.y - rect.size.height) * h,
-                width: rect.size.width * w,
-                height: rect.size.height * h,
+                x,
+                y,
+                width,
+                height,
+                words,
             });
         }
         Ok(lines)
@@ -135,6 +165,22 @@ mod tests {
     fn vision_reads_the_fixture_in_reading_order() {
         let text = super::super::recognize_with(&Vision, &fixture()).unwrap();
         assert_eq!(text, "Freezr reads this line\nSecond line 42 Right");
+    }
+
+    #[test]
+    fn vision_gives_each_word_its_own_box_left_to_right() {
+        let rows = super::super::rows(super::super::lines_with(&Vision, &fixture()).unwrap());
+        let first: Vec<&str> = rows[0].iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(first, ["Freezr", "reads", "this", "line"]);
+        // Boxes move right, stay on the line, and do not overlap.
+        for pair in rows[0].windows(2) {
+            assert!(pair[0].x + pair[0].width <= pair[1].x + 1.0, "{pair:?}");
+            assert!((pair[0].y - pair[1].y).abs() < 10.0);
+        }
+        // "Right" is far to the right in the fixture (x = 500 of 640).
+        let right = rows[1].last().unwrap();
+        assert_eq!(right.text, "Right");
+        assert!(right.x > 450.0 && right.x < 520.0, "{right:?}");
     }
 
     #[test]

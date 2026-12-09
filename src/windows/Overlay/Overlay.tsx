@@ -101,6 +101,12 @@ export function Overlay({ displayId }: Props) {
       displayId,
       scrollShortcut: scrollCombo ? formatShortcut(scrollCombo, detectPlatform()) : undefined,
       recordShortcut: recordCombo ? formatShortcut(recordCombo, detectPlatform()) : undefined,
+      windowShortcut: hotkeys?.captureWindow
+        ? formatShortcut(hotkeys.captureWindow, detectPlatform())
+        : undefined,
+      textShortcut: hotkeys?.captureText
+        ? formatShortcut(hotkeys.captureText, detectPlatform())
+        : undefined,
       startRecord: (selection) => setCountdown((c) => c ?? { selection, left: COUNTDOWN }),
       startScroll: (selection) => {
         startScrollingCapture({
@@ -129,7 +135,7 @@ export function Overlay({ displayId }: Props) {
         );
       },
     }),
-    [annotation, toast, displayId, scrollCombo, recordCombo],
+    [annotation, toast, displayId, scrollCombo, recordCombo, hotkeys],
   );
 
   useEffect(() => {
@@ -311,6 +317,7 @@ export function Overlay({ displayId }: Props) {
             scrollIntent={meta.scrolling}
             recordIntent={meta.recording}
             textIntent={meta.text}
+            windowIntent={meta.window}
             windows={windowRects?.session === meta.session ? windowRects.rects : undefined}
           />
         )}

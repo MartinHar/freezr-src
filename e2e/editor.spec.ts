@@ -360,7 +360,9 @@ test("the overlay explains how to start, and the hint goes away once a region is
   await overlay.open();
   const hint = page.getByTestId("select-hint");
   await expect(hint).toHaveText(
-    `Drag to select an area · click a window · ${mac ? "⌘A" : "Ctrl+A"} whole screen · Z magnifier · Esc cancel · ? all shortcuts`,
+    mac
+      ? "Drag to select an area · ⌘A whole screen · ⌥⇧W window · ⌥⇧T copy text · Z magnifier · Esc cancel · ? all shortcuts"
+      : "Drag to select an area · Ctrl+A whole screen · Alt+Shift+W window · Alt+Shift+T copy text · Z magnifier · Esc cancel · ? all shortcuts",
   );
   await page.mouse.move(100, 100);
   await page.mouse.down();

@@ -19,6 +19,7 @@ function settings(saving: Partial<Settings["saving"]> = {}): Settings {
       captureScrolling: "",
       record: "",
       captureText: "",
+      captureWindow: "",
       openHistory: "",
     },
     saving: {

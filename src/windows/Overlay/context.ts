@@ -20,6 +20,9 @@ export interface OverlayServices {
   startRecord?: (selection: Rect) => void;
   /** Shortcut label of the record hotkey, for its tooltip. */
   recordShortcut?: string;
+  /** Shortcut labels of the "Capture window" and "Copy text" hotkeys (hint line). */
+  windowShortcut?: string;
+  textShortcut?: string;
 }
 
 export const OverlayContext = createContext<OverlayServices>({

@@ -101,6 +101,7 @@ export const META: FrameMeta = {
   scrolling: false,
   recording: false,
   text: false,
+  window: false,
 };
 
 export function frameUrl(): string {
@@ -162,6 +163,7 @@ const settings: Settings = {
     captureRegion: "CmdOrCtrl+Shift+X",
     captureScrolling: "Alt+Shift+S",
     captureText: "Alt+Shift+T",
+    captureWindow: "Alt+Shift+W",
     record: "Alt+Shift+R",
     openHistory: "Alt+Shift+H",
   },
@@ -221,6 +223,32 @@ export async function copyImage(image: RawImage, displayId: number) {
 
 export async function copyImageText(image: RawImage, displayId: number) {
   await output("copyImageText", image, displayId);
+}
+
+/**
+ * Words on the screen for "Copy text" mode (device pixels, scale 2):
+ * row 1 "Hello world" at CSS y 100–130, row 2 "Second line here" at CSS y 160–190.
+ * `?words=none`: no text.
+ */
+export const FIXTURE_WORDS = [
+  [
+    { text: "Hello", x: 200, y: 200, width: 180, height: 60 },
+    { text: "world", x: 400, y: 200, width: 200, height: 60 },
+  ],
+  [
+    { text: "Second", x: 200, y: 320, width: 240, height: 60 },
+    { text: "line", x: 460, y: 320, width: 140, height: 60 },
+    { text: "here", x: 620, y: 320, width: 150, height: 60 },
+  ],
+];
+
+export async function recognizeWords(image: RawImage, displayId: number) {
+  record("recognizeWords", { width: image.width, height: image.height }, displayId);
+  return new URLSearchParams(location.search).get("words") === "none" ? [] : FIXTURE_WORDS;
+}
+
+export async function copySelectedText(text: string, image: RawImage, displayId: number) {
+  await output("copySelectedText", image, displayId, text);
 }
 
 export async function saveImage(image: RawImage, displayId: number, saveAs = false) {
@@ -325,6 +353,14 @@ export async function startRecording(region: unknown, options?: unknown) {
   record("startRecording", region, options ?? null);
 }
 
+export async function onWindowHotkey(handler: () => void) {
+  const h: Handler = () => handler();
+  handlers.set("window-hotkey", h);
+  return () => {
+    if (handlers.get("window-hotkey") === h) handlers.delete("window-hotkey");
+  };
+}
+
 /** Several components listen (selection layer and editor), like Tauri's `listen`. */
 const textHotkeyHandlers = new Set<() => void>();
 
@@ -404,6 +440,7 @@ const HOTKEYS = [
   ["capture_scrolling", "Scrolling capture", "Alt+Shift+S"],
   ["record", "Record GIF", "Alt+Shift+R"],
   ["capture_text", "Copy text", "Alt+Shift+T"],
+  ["capture_window", "Capture window", "Alt+Shift+W"],
   ["open_history", "Open history", "Alt+Shift+H"],
 ].map(([action, label, combo]) => ({ action, label, combo, defaultCombo: combo, error: null }));
 

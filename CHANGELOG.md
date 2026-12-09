@@ -14,9 +14,12 @@ All notable changes to Freezr. The format follows
   Windows OCR; nothing leaves the machine) and copies it. In the selection toolbar
   (⇧⌘C / Ctrl+Shift+C), the scrolling capture editor and History. Redacted or blurred
   text is never copied.
-- **Copy text hotkey** (⌥⇧T / Alt+Shift+T): select an area and its text is copied at once.
-- **Capture one window:** before selecting, hovering outlines the window under the pointer;
-  a click selects exactly that window.
+- **Select text on the screen** (⌥⇧T / Alt+Shift+T): the screen freezes and every word
+  gets a faint highlight. Drag over the words you want (like selecting text in a document),
+  then ⌘C / Ctrl+C, Enter or the Copy button. ⌘A selects all, double-click a line, Esc cancels.
+- **Capture one window** (⌥⇧W / Alt+Shift+W): hovering outlines the window under the pointer;
+  a click selects exactly that window. Pressing it while selecting an area switches to window
+  mode. Without the hotkey, capture works as before.
 
 ### Fixed
 
