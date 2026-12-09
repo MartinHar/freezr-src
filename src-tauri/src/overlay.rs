@@ -7,8 +7,8 @@
 //! frame never flashes. Esc / `cancel_capture` hides everything and frees the frames.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
 use serde::Serialize;
@@ -58,6 +58,17 @@ pub struct CaptureState {
     window: AtomicBool,
     /// App windows of the current session per display (SPEC F13), front to back.
     windows: Mutex<(SessionId, HashMap<DisplayId, Vec<PixelRect>>)>,
+    /// Text recognised on each frozen display of the current session, started
+    /// in Rust as soon as the pixels are there (SPEC F12): no round trip of
+    /// the frame through the overlay page.
+    screen_text: Mutex<(SessionId, HashMap<DisplayId, Arc<TextJob>>)>,
+}
+
+/// Words found on one frozen display; filled once by a background thread.
+#[derive(Default)]
+struct TextJob {
+    result: Mutex<Option<Result<Vec<Vec<crate::ocr::Word>>, String>>>,
+    done: Condvar,
 }
 
 impl CaptureState {
@@ -85,6 +96,7 @@ impl CaptureState {
             text: AtomicBool::new(false),
             window: AtomicBool::new(false),
             windows: Mutex::new((0, HashMap::new())),
+            screen_text: Mutex::new((0, HashMap::new())),
         }
     }
 }
@@ -297,6 +309,9 @@ fn run_capture(app: &AppHandle, session: SessionId) {
     );
     if !native {
         emit_pixels_ready(app, session, &ids);
+        if text {
+            start_screen_text(app);
+        }
     }
 
     if native {
@@ -321,6 +336,9 @@ fn run_capture(app: &AppHandle, session: SessionId) {
         if state.session.lock().expect("session lock").current() == Some(session) {
             state.frames.replace(frames);
             emit_pixels_ready(app, session, &ids);
+            if text {
+                start_screen_text(app);
+            }
         }
         eprintln!(
             "[freezr]   RGBA copies ready in {} ms (background)",
@@ -614,6 +632,67 @@ fn send_window_rects(
 
 /// Window rectangles of the current capture on a display (for an overlay
 /// that loaded after `window-rects` was sent). `None` until they are known.
+/// Start reading the text of every frozen display of the current capture
+/// (those whose pixels are ready and that are not read yet).
+pub fn start_screen_text(app: &AppHandle) {
+    let ids: Vec<DisplayId> = app
+        .state::<CaptureState>()
+        .overlays
+        .lock()
+        .expect("overlays lock")
+        .keys()
+        .copied()
+        .collect();
+    for id in ids {
+        let _ = text_job(app, id);
+    }
+}
+
+/// The text job of a display in the current capture, started if needed.
+/// None when there is no capture or its pixels are not ready.
+fn text_job(app: &AppHandle, display_id: DisplayId) -> Option<Arc<TextJob>> {
+    let state = app.state::<CaptureState>();
+    let session = state.session.lock().expect("session lock").current()?;
+    let mut jobs = state.screen_text.lock().expect("screen text lock");
+    if jobs.0 != session {
+        *jobs = (session, HashMap::new());
+    }
+    if let Some(job) = jobs.1.get(&display_id) {
+        return Some(job.clone());
+    }
+    let frame = state.frames.get(display_id)?;
+    if frame.rgba.is_empty() {
+        return None;
+    }
+    let job = Arc::new(TextJob::default());
+    jobs.1.insert(display_id, job.clone());
+    let worker = job.clone();
+    std::thread::spawn(move || {
+        let t = Instant::now();
+        let result = crate::output::RgbaImage::new(frame.width, frame.height, frame.rgba.clone())
+            .map_err(|e| e.to_string())
+            .and_then(|image| crate::ocr::recognize_words(&image).map_err(|e| e.to_string()));
+        eprintln!("[freezr] text read in {} ms", t.elapsed().as_millis());
+        *worker.result.lock().expect("text job lock") = Some(result);
+        worker.done.notify_all();
+    });
+    Some(job)
+}
+
+/// The words on a frozen display of the current capture (waits for the
+/// background reading). None when the frame is not available here.
+pub fn screen_words(
+    app: &AppHandle,
+    display_id: DisplayId,
+) -> Option<Result<Vec<Vec<crate::ocr::Word>>, String>> {
+    let job = text_job(app, display_id)?;
+    let mut result = job.result.lock().expect("text job lock");
+    while result.is_none() {
+        result = job.done.wait(result).expect("text job lock");
+    }
+    result.clone()
+}
+
 pub fn window_rects(app: &AppHandle, display_id: DisplayId) -> Option<WindowRects> {
     let state = app.state::<CaptureState>();
     let session = state.session.lock().expect("session lock").current()?;

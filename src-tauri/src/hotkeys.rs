@@ -341,7 +341,8 @@ impl Hotkeys {
             }
             HotkeyAction::CaptureText => {
                 if crate::overlay::is_open(app) {
-                    // The overlay copies the text of its current selection.
+                    // The overlay selects text in its current area, or (nothing
+                    // selected) on the whole screen.
                     let _ = app.emit("text-hotkey", ());
                 } else {
                     crate::overlay::trigger_text_capture(app);

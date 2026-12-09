@@ -475,6 +475,20 @@ pub async fn recognize_words(
         .map_err(|e| e.to_string())
 }
 
+/// The words on a frozen display, read in Rust from the captured frame
+/// (started at freeze time with the "Copy text" hotkey). `None` when the
+/// frame is not held here; the overlay then sends the pixels itself.
+#[tauri::command]
+pub async fn recognize_screen_words(
+    app: AppHandle,
+    display_id: crate::capture::DisplayId,
+) -> Result<Option<Vec<Vec<crate::ocr::Word>>>, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::overlay::screen_words(&app, display_id))
+        .await
+        .map_err(|e| e.to_string())?
+        .transpose()
+}
+
 /// Copy the text the user selected on the frozen screen (header `x-text`,
 /// percent-encoded), record the area around it in history, close the
 /// overlay and confirm with a toast.

@@ -104,9 +104,14 @@ impl fmt::Display for OcrError {
 impl std::error::Error for OcrError {}
 
 /// A platform OCR engine.
-pub trait Engine {
+pub trait Engine: Sync {
     /// Largest image (width, height) the engine reads well in one go.
     fn max_size(&self) -> (u32, u32);
+    /// Whether several images may be read at the same time on different
+    /// threads (the second pass's tiles are then read in parallel).
+    fn parallel(&self) -> bool {
+        false
+    }
     /// Lines found in `image` (no larger than [`Engine::max_size`]).
     fn recognize(&self, image: &RgbaImage) -> Result<Vec<TextLine>, OcrError>;
 }
@@ -153,25 +158,74 @@ pub(crate) fn lines_with(
     engine: &dyn Engine,
     image: &RgbaImage,
 ) -> Result<Vec<TextLine>, OcrError> {
-    let mut lines = whole_pass(engine, image)?;
-    if image.width > DETAIL_TILE || image.height > DETAIL_TILE {
-        let mut extra = Vec::new();
-        for (x, y, w, h) in detail_tiles(image.width, image.height) {
-            let tile = crop_rect(image, x, y, w, h);
-            for mut line in engine.recognize(&tile)? {
-                let (dx, dy) = (f64::from(x), f64::from(y));
-                line.x += dx;
-                line.y += dy;
-                for word in &mut line.words {
-                    word.x += dx;
-                    word.y += dy;
-                }
-                extra.push(line);
-            }
-        }
-        merge_missed(&mut lines, extra);
+    if image.width <= DETAIL_TILE && image.height <= DETAIL_TILE {
+        return whole_pass(engine, image);
     }
+    // Tiles that are one flat colour hold no text: not read.
+    let tiles: Vec<(u32, u32, RgbaImage)> = detail_tiles(image.width, image.height)
+        .into_iter()
+        .map(|(x, y, w, h)| (x, y, crop_rect(image, x, y, w, h)))
+        .filter(|(_, _, tile)| !is_flat(tile))
+        .collect();
+    let read_tile = |(x, y, tile): &(u32, u32, RgbaImage)| {
+        engine.recognize(tile).map(|lines| moved(lines, *x, *y))
+    };
+    let (mut lines, extra) = if engine.parallel() {
+        // The whole image and every tile at the same time.
+        std::thread::scope(|scope| {
+            let whole = scope.spawn(|| whole_pass(engine, image));
+            let jobs: Vec<_> = tiles
+                .iter()
+                .map(|t| scope.spawn(move || read_tile(t)))
+                .collect();
+            let mut extra = Vec::new();
+            for job in jobs {
+                extra.extend(join(job)??);
+            }
+            Ok::<_, OcrError>((join(whole)??, extra))
+        })?
+    } else {
+        let lines = whole_pass(engine, image)?;
+        let mut extra = Vec::new();
+        for t in &tiles {
+            extra.extend(read_tile(t)?);
+        }
+        (lines, extra)
+    };
+    merge_missed(&mut lines, extra);
     Ok(lines)
+}
+
+fn join<T>(handle: std::thread::ScopedJoinHandle<'_, T>) -> Result<T, OcrError> {
+    handle
+        .join()
+        .map_err(|_| OcrError::Failed("text recognition stopped unexpectedly".into()))
+}
+
+/// Lines read in a tile at `(x, y)`, moved onto the whole image.
+fn moved(mut lines: Vec<TextLine>, x: u32, y: u32) -> Vec<TextLine> {
+    let (dx, dy) = (f64::from(x), f64::from(y));
+    for line in &mut lines {
+        line.x += dx;
+        line.y += dy;
+        for word in &mut line.words {
+            word.x += dx;
+            word.y += dy;
+        }
+    }
+    lines
+}
+
+/// Every pixel about the same colour (sampled): no text to read.
+fn is_flat(image: &RgbaImage) -> bool {
+    let first = &image.data[..4];
+    image
+        .data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .step_by(7)
+        .all(|p| p.iter().zip(first).all(|(a, b)| a.abs_diff(*b) <= 12))
 }
 
 /// Side of the tiles of the second pass, and how much neighbours overlap (so
@@ -525,12 +579,17 @@ mod tests {
                 )])
             }
         }
-        let lines = lines_with(&Corner, &white(1800, 100)).unwrap();
+        // Text-like ink everywhere, so no tile is skipped as blank.
+        let mut image = white(1800, 100);
+        ink(&mut image, 10, 90);
+        let lines = lines_with(&Corner, &image).unwrap();
         // Whole image at (0,0); tile 2 at x 200 is new; tile 1 at (0,0) is a repeat.
         let found: Vec<(String, f64)> = lines.iter().map(|l| (l.text.clone(), l.x)).collect();
         assert_eq!(found, vec![("1800".into(), 0.0), ("1600".into(), 200.0)]);
         // Small images: one pass.
         assert_eq!(lines_with(&Corner, &white(800, 100)).unwrap().len(), 1);
+        // A blank tile is not read: only the whole pass finds something.
+        assert_eq!(lines_with(&Corner, &white(1800, 100)).unwrap().len(), 1);
     }
 
     fn white(width: u32, height: u32) -> RgbaImage {
@@ -621,7 +680,7 @@ mod tests {
     /// Engine that returns one line per tile, at the tile's top.
     struct Fake {
         max: (u32, u32),
-        seen: std::cell::RefCell<Vec<(u32, u32)>>,
+        seen: std::sync::Mutex<Vec<(u32, u32)>>,
     }
 
     impl Engine for Fake {
@@ -629,7 +688,7 @@ mod tests {
             self.max
         }
         fn recognize(&self, image: &RgbaImage) -> Result<Vec<TextLine>, OcrError> {
-            let mut seen = self.seen.borrow_mut();
+            let mut seen = self.seen.lock().unwrap();
             seen.push((image.width, image.height));
             Ok(vec![line(
                 &format!("tile {}", seen.len()),
@@ -651,7 +710,10 @@ mod tests {
         ink(&mut image, 0, 650);
         let text = recognize_with(&fake, &image).unwrap();
         assert_eq!(text, "tile 1\ntile 2\ntile 3");
-        assert_eq!(*fake.seen.borrow(), vec![(50, 300), (50, 300), (50, 50)]);
+        assert_eq!(
+            *fake.seen.lock().unwrap(),
+            vec![(50, 300), (50, 300), (50, 50)]
+        );
     }
 
     #[test]
@@ -661,7 +723,7 @@ mod tests {
             seen: Default::default(),
         };
         recognize_with(&fake, &white(400, 200)).unwrap();
-        assert_eq!(*fake.seen.borrow(), vec![(100, 50)]);
+        assert_eq!(*fake.seen.lock().unwrap(), vec![(100, 50)]);
     }
 
     struct Empty;

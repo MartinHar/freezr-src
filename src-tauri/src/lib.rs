@@ -207,6 +207,7 @@ pub fn run() {
             ipc::copy_image,
             ipc::copy_image_text,
             ipc::recognize_words,
+            ipc::recognize_screen_words,
             ipc::copy_selected_text,
             ipc::save_image,
             ipc::reveal_file,

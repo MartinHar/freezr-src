@@ -335,6 +335,15 @@ export function recognizeWords(image: RawImage, displayId: number): Promise<OcrW
 }
 
 /**
+ * The words on the whole frozen display, read in Rust from the captured frame
+ * (started when the screen froze). `null` when Rust does not hold the frame:
+ * send the pixels with {@link recognizeWords} instead.
+ */
+export function recognizeScreenWords(displayId: number): Promise<OcrWord[][] | null> {
+  return invoke<OcrWord[][] | null>("recognize_screen_words", { displayId });
+}
+
+/**
  * Copy text selected on the frozen screen. `image` is the area around it,
  * recorded in History. On success Rust closes the overlay ("Text copied").
  */

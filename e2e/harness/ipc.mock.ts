@@ -258,6 +258,15 @@ export async function recognizeWords(image: RawImage, displayId: number) {
   return words === "none" ? [] : words === "table" ? TABLE_WORDS : FIXTURE_WORDS;
 }
 
+/** Whole-screen words read in Rust; `?screenwords=none`: Rust has no frame. */
+export async function recognizeScreenWords(displayId: number) {
+  record("recognizeScreenWords", displayId);
+  const params = new URLSearchParams(location.search);
+  if (params.get("screenwords") === "none") return null;
+  const words = params.get("words");
+  return words === "none" ? [] : words === "table" ? TABLE_WORDS : FIXTURE_WORDS;
+}
+
 export async function copySelectedText(text: string, image: RawImage, displayId: number) {
   await output("copySelectedText", image, displayId, text);
 }

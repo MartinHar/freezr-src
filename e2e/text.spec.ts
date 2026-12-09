@@ -73,6 +73,9 @@ test("Copy text hotkey: the words get a highlight and a drag selects them", asyn
   await ipc.emit("text-hotkey");
   const layer = await readyText(page);
   await expect(layer).toHaveAttribute("data-words", "5");
+  // Read in Rust from the captured frame: the pixels are not sent back.
+  expect(await ipc.calls("recognizeScreenWords")).toEqual([[1]]);
+  expect(await ipc.calls("recognizeWords")).toEqual([]);
   await expect(page.getByText(/Drag over the text to select it/)).toBeVisible();
   // From inside "world" to inside "line".
   await page.mouse.move(210, 115);
@@ -181,4 +184,15 @@ test("text in two columns: a drag down the left column skips the right one", asy
   await expect
     .poll(async () => selectedTexts(await ipc.calls("copySelectedText")))
     .toEqual(["Click\nonce\nCopy"]);
+});
+
+test("whole screen: without the frame in Rust, the pixels are sent instead", async ({
+  page,
+  ipc,
+}) => {
+  await page.goto("/?screenwords=none");
+  await expect(page.getByTestId("selection-layer")).toBeVisible();
+  await ipc.emit("text-hotkey");
+  await expect(page.getByTestId("text-select")).toHaveAttribute("data-words", "5");
+  expect(await ipc.count("recognizeWords")).toBe(1);
 });

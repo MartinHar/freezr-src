@@ -34,6 +34,7 @@ vi.mock("../../lib/ipc", () => ({
   getWindowRects: vi.fn(async () => null),
   onWindowHotkey: vi.fn(async () => () => {}),
   recognizeWords: vi.fn(async () => []),
+  recognizeScreenWords: vi.fn(async () => []),
   copySelectedText: vi.fn(async () => {}),
   setSettings: vi.fn(async () => ({})),
   copyText: vi.fn(async () => {}),

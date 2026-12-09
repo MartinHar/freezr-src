@@ -27,6 +27,11 @@ impl Engine for Vision {
         (8192, 4096)
     }
 
+    /// Each call makes its own request and handler; Vision runs them in parallel.
+    fn parallel(&self) -> bool {
+        true
+    }
+
     fn recognize(&self, image: &RgbaImage) -> Result<Vec<TextLine>, OcrError> {
         // Vision reads encoded image data; PNG keeps every pixel.
         let png = crate::output::encode(image, ImageFormat::Png, 100)
@@ -206,7 +211,20 @@ mod probe {
         };
         let img = image::open(path).unwrap().to_rgba8();
         let img = RgbaImage::new(img.width(), img.height(), img.into_raw()).unwrap();
+        let t = std::time::Instant::now();
+        let _ = super::super::whole_pass(&Vision, &img).unwrap();
+        println!("PROBE-T whole {:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        let png = crate::output::encode(&img, ImageFormat::Png, 100).unwrap();
+        println!(
+            "PROBE-T encode {:?} ({} tiles)",
+            t.elapsed(),
+            super::super::detail_tiles(img.width, img.height).len()
+        );
+        let t = std::time::Instant::now();
+        drop(png);
         let lines = super::super::lines_with(&Vision, &img).unwrap();
+        println!("PROBE-T all {:?}", t.elapsed());
         let words: usize = lines.iter().map(|l| l.words.len()).sum();
         println!("PROBE lines={} words={}", lines.len(), words);
         for l in &lines {

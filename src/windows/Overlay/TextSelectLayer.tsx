@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { Copy } from "lucide-react";
-import { copySelectedText, recognizeWords } from "../../lib/ipc";
+import { copySelectedText, recognizeScreenWords, recognizeWords } from "../../lib/ipc";
 import { flatten, type PixelCanvas } from "../../editor/flatten";
 import { toCss, toDevice, type Rect, type Size } from "../../overlay/selection";
 import type { Annotation } from "../../editor/types";
@@ -79,13 +79,13 @@ export function TextSelectLayer({
     const source = pixelSource as unknown as PixelCanvas | null;
     if (started.current || !source || typeof source.getContext !== "function") return;
     started.current = true;
-    Promise.resolve()
-      .then(() =>
-        recognizeWords(
-          flatten(source, region, objectsRef.current, { scale, includeRulers: false }),
-          services.displayId,
-        ),
-      )
+    const sendPixels = () =>
+      recognizeWords(
+        flatten(source, region, objectsRef.current, { scale, includeRulers: false }),
+        services.displayId,
+      );
+    // The whole screen: Rust already reads it from the captured frame.
+    (area ? sendPixels() : recognizeScreenWords(services.displayId).then((r) => r ?? sendPixels()))
       .then((rows) => {
         // Word boxes come relative to the area; move them onto the frame.
         const shifted = rows.map((row) =>
@@ -98,7 +98,7 @@ export function TextSelectLayer({
         setStatus("failed");
         services.toast(err instanceof Error ? err.message : String(err), "error");
       });
-  }, [pixelSource, region, scale, services]);
+  }, [pixelSource, region, scale, services, area]);
 
   async function copy() {
     if (!range || busy) return;
