@@ -117,8 +117,15 @@ export const FIXTURE_WINDOWS = [
   { x: 200, y: 200, width: 1600, height: 1000 },
 ];
 
+/** README screenshots: boxes measured on the demo page (set with an init script). */
+const demo = window as unknown as {
+  __demoWords?: { text: string; x: number; y: number; width: number; height: number }[][];
+  __demoWindows?: { x: number; y: number; width: number; height: number }[];
+};
+
 export async function getWindowRects(displayId: number) {
   record("getWindowRects", displayId);
+  if (demo.__demoWindows) return { session: SESSION, displayId, rects: demo.__demoWindows };
   if (new URLSearchParams(location.search).get("windows") !== "1") return null;
   return { session: SESSION, displayId, rects: FIXTURE_WINDOWS };
 }
@@ -261,6 +268,7 @@ export async function recognizeWords(image: RawImage, displayId: number) {
 /** Whole-screen words read in Rust; `?screenwords=none`: Rust has no frame. */
 export async function recognizeScreenWords(displayId: number) {
   record("recognizeScreenWords", displayId);
+  if (demo.__demoWords) return demo.__demoWords;
   const params = new URLSearchParams(location.search);
   if (params.get("screenwords") === "none") return null;
   const words = params.get("words");

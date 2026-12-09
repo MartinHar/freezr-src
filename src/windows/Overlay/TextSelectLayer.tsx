@@ -37,6 +37,8 @@ type Status = "reading" | "ready" | "failed";
 /** Padding (device pixels) around the selected words in the History image. */
 const HISTORY_PAD = 16;
 const NO_OBJECTS: Annotation[] = [];
+/** Size of the Copy button (CSS pixels), for placing it. */
+const BUTTON = { width: 88, height: 36 };
 
 /**
  * "Copy text" mode (SPEC F12): the text on the frozen screen is recognised,
@@ -189,7 +191,12 @@ export function TextSelectLayer({
   const button = useMemo(() => {
     if (!range || dragging) return null;
     const last = toCss(words[to], scale);
-    return { left: last.x + last.width - 72, top: last.y + last.height + 8 };
+    // Beside the last word, so it covers no text of the next line; below it
+    // when there is no room on the right.
+    const right = last.x + last.width + 8;
+    if (right + BUTTON.width + 8 <= window.innerWidth)
+      return { left: right, top: Math.max(8, last.y + last.height / 2 - BUTTON.height / 2) };
+    return { left: last.x + last.width - BUTTON.width, top: last.y + last.height + 8 };
   }, [range, dragging, words, to, scale]);
 
   const where = area ? "in this area" : "on this screen";
