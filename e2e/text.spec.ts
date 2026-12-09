@@ -160,3 +160,25 @@ test("area text selection: Esc goes back to the toolbar, the capture stays", asy
   await page.keyboard.press("Escape");
   await expect.poll(() => ipc.count("cancelCapture")).toBe(1);
 });
+
+test("text in two columns: a drag down the left column skips the right one", async ({
+  page,
+  ipc,
+}) => {
+  // TABLE_WORDS (device px, scale 2): left column CSS x 100–180, right 500–630;
+  // lines at CSS y 100, 150, 200.
+  await page.goto("/?words=table");
+  await expect(page.getByTestId("selection-layer")).toBeVisible();
+  await ipc.emit("text-hotkey");
+  await readyText(page);
+  await page.mouse.move(120, 112);
+  await page.mouse.down();
+  await page.mouse.move(130, 160);
+  await page.mouse.move(140, 212);
+  await page.mouse.up();
+  await expect(page.getByTestId("ocr-word-selected")).toHaveCount(3);
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect
+    .poll(async () => selectedTexts(await ipc.calls("copySelectedText")))
+    .toEqual(["Click\nonce\nCopy"]);
+});

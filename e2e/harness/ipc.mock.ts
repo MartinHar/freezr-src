@@ -242,9 +242,20 @@ export const FIXTURE_WORDS = [
   ],
 ];
 
+/** `?words=table`: two columns side by side, each line its own entry (as Rust sends them). */
+export const TABLE_WORDS = [
+  [{ text: "Click", x: 200, y: 200, width: 160, height: 50 }],
+  [{ text: "Expected", x: 1000, y: 200, width: 260, height: 50 }],
+  [{ text: "once", x: 200, y: 300, width: 140, height: 50 }],
+  [{ text: "outlined", x: 1000, y: 300, width: 240, height: 50 }],
+  [{ text: "Copy", x: 200, y: 400, width: 140, height: 50 }],
+  [{ text: "toolbar", x: 1000, y: 400, width: 220, height: 50 }],
+];
+
 export async function recognizeWords(image: RawImage, displayId: number) {
   record("recognizeWords", { width: image.width, height: image.height }, displayId);
-  return new URLSearchParams(location.search).get("words") === "none" ? [] : FIXTURE_WORDS;
+  const words = new URLSearchParams(location.search).get("words");
+  return words === "none" ? [] : words === "table" ? TABLE_WORDS : FIXTURE_WORDS;
 }
 
 export async function copySelectedText(text: string, image: RawImage, displayId: number) {

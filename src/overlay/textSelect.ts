@@ -1,7 +1,9 @@
-// Selecting recognised text on the frozen screen (SPEC F12), like Live Text:
-// the words come by row in reading order; a selection is a range of word
-// indices in that order, so a drag from one word to another takes every word
-// in between, across lines.
+// Selecting recognised text on the frozen screen (SPEC F12), like Live Text.
+// The words come line by line in reading order (top to bottom, left to right;
+// text side by side, such as table columns, is separate lines). A drag from
+// word A to word B takes the words in between in that order, but only on
+// lines in the column(s) of A and B: lines that do not overlap them
+// horizontally (the other column of a table, a sidebar) are skipped.
 import type { Point, Rect, Size } from "./selection";
 
 export interface OcrWord {
@@ -12,7 +14,7 @@ export interface OcrWord {
   height: number;
 }
 
-/** A word with its row number, in reading order. */
+/** A word with its line number, in reading order. */
 export interface FlatWord extends OcrWord {
   row: number;
 }
@@ -21,20 +23,42 @@ export function flattenRows(rows: OcrWord[][]): FlatWord[] {
   return rows.flatMap((words, row) => words.map((w) => ({ ...w, row })));
 }
 
+/** The box around each line, by line number. */
+function lineBoxes(
+  words: FlatWord[],
+): Map<number, { left: number; right: number; top: number; bottom: number }> {
+  const boxes = new Map<number, { left: number; right: number; top: number; bottom: number }>();
+  for (const w of words) {
+    const b = boxes.get(w.row);
+    if (!b) boxes.set(w.row, { left: w.x, right: w.x + w.width, top: w.y, bottom: w.y + w.height });
+    else {
+      b.left = Math.min(b.left, w.x);
+      b.right = Math.max(b.right, w.x + w.width);
+      b.top = Math.min(b.top, w.y);
+      b.bottom = Math.max(b.bottom, w.y + w.height);
+    }
+  }
+  return boxes;
+}
+
 /**
- * The word a pointer at `p` (device pixels) points to: the row nearest
- * vertically, then in it the last word starting left of the pointer (the
- * first word when the pointer is left of the row). Null without words.
+ * The word a pointer at `p` (device pixels) points to: the nearest line (a
+ * line under the pointer wins), then in it the last word starting left of
+ * the pointer (the first word when the pointer is left of the line). Null
+ * without words.
  */
 export function wordIndexAt(words: FlatWord[], p: Point): number | null {
   if (words.length === 0) return null;
   let bestRow = -1;
   let bestDistance = Infinity;
-  for (const w of words) {
-    const d = p.y < w.y ? w.y - p.y : p.y > w.y + w.height ? p.y - (w.y + w.height) : 0;
+  for (const [row, b] of lineBoxes(words)) {
+    const dx = p.x < b.left ? b.left - p.x : p.x > b.right ? p.x - b.right : 0;
+    const dy = p.y < b.top ? b.top - p.y : p.y > b.bottom ? p.y - b.bottom : 0;
+    // Vertical distance counts more: the pointer is usually beside a line's end.
+    const d = dx + 3 * dy;
     if (d < bestDistance) {
       bestDistance = d;
-      bestRow = w.row;
+      bestRow = row;
     }
   }
   let index = -1;
@@ -45,18 +69,40 @@ export function wordIndexAt(words: FlatWord[], p: Point): number | null {
   return index;
 }
 
-/** The words `a`..`b` (either order) as text: spaces within a row, line breaks between rows. */
-export function selectedText(words: FlatWord[], a: number, b: number): string {
+/**
+ * The indices of the words selected by a drag from word `a` to word `b`
+ * (either order): every word between them in reading order whose line
+ * overlaps, horizontally, the lines of `a` or `b`.
+ */
+export function selectedIndices(words: FlatWord[], a: number, b: number): number[] {
   const [from, to] = a <= b ? [a, b] : [b, a];
+  if (from < 0 || to >= words.length) return [];
+  const boxes = lineBoxes(words);
+  const first = boxes.get(words[from].row)!;
+  const last = boxes.get(words[to].row)!;
+  const left = Math.min(first.left, last.left);
+  const right = Math.max(first.right, last.right);
+  const picked: number[] = [];
+  for (let i = from; i <= to; i++) {
+    const box = boxes.get(words[i].row)!;
+    if (box.right > left && box.left < right) picked.push(i);
+  }
+  return picked;
+}
+
+/** The selected words as text: spaces within a line, line breaks between lines. */
+export function selectedText(words: FlatWord[], a: number, b: number): string {
   let text = "";
-  for (let i = from; i <= to && i < words.length; i++) {
-    if (i > from) text += words[i].row === words[i - 1].row ? " " : "\n";
+  let prev: FlatWord | null = null;
+  for (const i of selectedIndices(words, a, b)) {
+    if (prev) text += words[i].row === prev.row ? " " : "\n";
     text += words[i].text;
+    prev = words[i];
   }
   return text;
 }
 
-/** The box around words `a`..`b`, grown by `pad` and kept inside the frame (whole pixels). */
+/** The box around the selected words, grown by `pad` and kept inside the frame (whole pixels). */
 export function selectionBounds(
   words: FlatWord[],
   a: number,
@@ -64,8 +110,7 @@ export function selectionBounds(
   pad: number,
   frame: Size,
 ): Rect {
-  const [from, to] = a <= b ? [a, b] : [b, a];
-  const picked = words.slice(from, to + 1);
+  const picked = selectedIndices(words, a, b).map((i) => words[i]);
   const left = Math.max(0, Math.floor(Math.min(...picked.map((w) => w.x)) - pad));
   const top = Math.max(0, Math.floor(Math.min(...picked.map((w) => w.y)) - pad));
   const right = Math.min(

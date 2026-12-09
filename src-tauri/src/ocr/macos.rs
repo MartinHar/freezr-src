@@ -178,7 +178,7 @@ mod tests {
             assert!((pair[0].y - pair[1].y).abs() < 10.0);
         }
         // "Right" is far to the right in the fixture (x = 500 of 640).
-        let right = rows[1].last().unwrap();
+        let right = rows.last().unwrap().last().unwrap();
         assert_eq!(right.text, "Right");
         assert!(right.x > 450.0 && right.x < 520.0, "{right:?}");
     }

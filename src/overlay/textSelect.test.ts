@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   flattenRows,
   rowRange,
+  selectedIndices,
   selectedText,
   selectionBounds,
   wordIndexAt,
@@ -62,5 +63,36 @@ describe("text selection", () => {
   it("double-click range is the whole row", () => {
     expect(rowRange(WORDS, 3)).toEqual([2, 4]);
     expect(rowRange(WORDS, 0)).toEqual([0, 1]);
+  });
+
+  // A table: "Steps" column at x 100–400 and "Expected" column at x 600–900,
+  // lines side by side are separate lines (as Rust sends them).
+  const TABLE = flattenRows([
+    [w("Click", 100, 100), w("once", 220, 100)],
+    [w("The", 600, 100), w("selection", 720, 100)],
+    [w("on", 100, 160), w("Safari", 220, 160)],
+    [w("becomes", 600, 160), w("exact", 720, 160)],
+    [w("Copy", 100, 220), w("it", 220, 220)],
+    [w("No", 600, 220), w("strip", 720, 220)],
+  ]);
+
+  it("a drag down one column skips the column beside it", () => {
+    // From "once" (left) down to "Copy" (left).
+    expect(selectedText(TABLE, 1, 8)).toBe("once\non Safari\nCopy");
+    // Down the right column: "selection" → "No".
+    expect(selectedText(TABLE, 3, 10)).toBe("selection\nbecomes exact\nNo");
+    // Within one line.
+    expect(selectedIndices(TABLE, 2, 3)).toEqual([2, 3]);
+  });
+
+  it("a drag from one column to the other takes both", () => {
+    expect(selectedText(TABLE, 0, 3)).toBe("Click once\nThe selection");
+  });
+
+  it("picks the line under the pointer, not the one beside it", () => {
+    expect(wordIndexAt(TABLE, { x: 650, y: 170 })).toBe(6);
+    expect(wordIndexAt(TABLE, { x: 150, y: 170 })).toBe(4);
+    // In the gap between the columns: the nearer line.
+    expect(wordIndexAt(TABLE, { x: 560, y: 120 })).toBe(2);
   });
 });

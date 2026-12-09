@@ -81,6 +81,7 @@ Works like Live Text in Preview: Freezr reads all the text on the screen, then y
 | 3.2 | Press the mouse in the middle of one line and drag to the middle of the next line, then release. | Only the words from the start word to the end word are strongly highlighted (like selecting text in a document). A **Copy** button appears next to the selection. Nothing is copied yet. | |
 | 3.3 | Press **⌘C**. Paste in Notes. | Exactly the selected words; the line break is kept. Toast "Text copied". The overlay closes. The capture is in History. | |
 | 3.4 | ⌥⇧T, select some words, then press **Enter** (or click the **Copy** button). | Same as 3.3. | |
+| 3.4a | **Columns:** open a page with text side by side (this test plan in Markdown Preview: the Steps / Expected table, or a page with a sidebar). ⌥⇧T, drag from a word in the left column down to a word a few lines lower in the **same column**. | Only the left column is highlighted; the text beside it is not. ⌘C gives just that column. Drag from the left column into the right one → both are taken. | |
 | 3.5 | ⌥⇧T, select words, then **Shift-click** a word further on. | The selection extends to that word. | |
 | 3.6 | ⌥⇧T, **double-click** a word. | The whole line is selected. | |
 | 3.7 | ⌥⇧T, **⌘A**, ⌘C. | All the text on the screen is copied. | |

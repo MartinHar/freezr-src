@@ -229,11 +229,12 @@ fn crop_rows(image: &RgbaImage, top: u32, bottom: u32) -> RgbaImage {
 /// Plain text in reading order: lines whose boxes share most of their height
 /// form one row (joined left to right with a space); rows go top to bottom.
 pub fn layout(lines: Vec<TextLine>) -> String {
-    rows(lines)
-        .iter()
+    row_groups(lines)
+        .into_iter()
         .map(|row| {
             row.iter()
-                .map(|w| w.text.as_str())
+                .flat_map(line_words)
+                .map(|w| w.text)
                 .collect::<Vec<_>>()
                 .join(" ")
         })
@@ -241,8 +242,8 @@ pub fn layout(lines: Vec<TextLine>) -> String {
         .join("\n")
 }
 
-/// The words in reading order, grouped by row (see [`layout`]).
-pub fn rows(mut lines: Vec<TextLine>) -> Vec<Vec<Word>> {
+/// Lines grouped by screen row (top to bottom), each row left to right.
+fn row_groups(mut lines: Vec<TextLine>) -> Vec<Vec<TextLine>> {
     lines.retain(|l| !l.text.trim().is_empty());
     lines.sort_by(|a, b| center(a).total_cmp(&center(b)));
     let mut rows: Vec<Vec<TextLine>> = Vec::new();
@@ -252,28 +253,57 @@ pub fn rows(mut lines: Vec<TextLine>) -> Vec<Vec<Word>> {
             _ => rows.push(vec![line]),
         }
     }
-    rows.into_iter()
-        .map(|mut row| {
-            row.sort_by(|a, b| a.x.total_cmp(&b.x));
-            row.into_iter()
-                .flat_map(|l| {
-                    if l.words.is_empty() {
-                        vec![Word {
-                            text: l.text.trim().to_string(),
-                            x: l.x,
-                            y: l.y,
-                            width: l.width,
-                            height: l.height,
-                        }]
-                    } else {
-                        l.words
-                    }
-                })
-                .filter(|w| !w.text.trim().is_empty())
-                .collect()
-        })
+    for row in &mut rows {
+        row.sort_by(|a, b| a.x.total_cmp(&b.x));
+    }
+    rows
+}
+
+/// The words of a line; a line without word boxes is one word.
+fn line_words(l: &TextLine) -> Vec<Word> {
+    let words = if l.words.is_empty() {
+        vec![Word {
+            text: l.text.trim().to_string(),
+            x: l.x,
+            y: l.y,
+            width: l.width,
+            height: l.height,
+        }]
+    } else {
+        l.words.clone()
+    };
+    words
+        .into_iter()
+        .filter(|w| !w.text.trim().is_empty())
         .collect()
 }
+
+/// The words in reading order, one entry per line of text. Lines side by
+/// side (table columns, a sidebar) stay separate entries, ordered left to
+/// right within the same row of the screen, so a selection can follow one
+/// column. A line is also split where the gap between two words is wider than
+/// [`SPLIT_GAP`] line heights. A line without word boxes is one word.
+pub fn rows(lines: Vec<TextLine>) -> Vec<Vec<Word>> {
+    let mut out = Vec::new();
+    for l in row_groups(lines).iter().flatten() {
+        let mut part: Vec<Word> = Vec::new();
+        for w in line_words(l) {
+            if let Some(prev) = part.last()
+                && w.x - (prev.x + prev.width) > SPLIT_GAP * l.height
+            {
+                out.push(std::mem::take(&mut part));
+            }
+            part.push(w);
+        }
+        if !part.is_empty() {
+            out.push(part);
+        }
+    }
+    out
+}
+
+/// A gap wider than this many line heights splits a line in two.
+const SPLIT_GAP: f64 = 2.5;
 
 fn center(line: &TextLine) -> f64 {
     line.y + line.height / 2.0
@@ -333,9 +363,28 @@ mod tests {
             .iter()
             .map(|r| r.iter().map(|w| w.text.as_str()).collect())
             .collect();
-        assert_eq!(text, vec![vec!["top"], vec!["a", "b", "c"]]);
+        // Lines side by side stay separate, left one first.
+        assert_eq!(text, vec![vec!["top"], vec!["a"], vec!["b", "c"]]);
         // A line without word boxes is one word with the line's box.
         assert_eq!(rows[1][0].x, 10.0);
+    }
+
+    #[test]
+    fn rows_split_a_line_at_a_wide_gap() {
+        // Height 20: a gap over 50 px splits ("b" ends at 90, "c" starts at 200).
+        let mut l = line("a b c d", 10.0, 50.0, 400.0, 20.0);
+        l.words = vec![
+            word("a", 10.0),
+            word("b", 50.0),
+            word("c", 200.0),
+            word("d", 245.0),
+        ];
+        let rows = rows(vec![l]);
+        let text: Vec<Vec<&str>> = rows
+            .iter()
+            .map(|r| r.iter().map(|w| w.text.as_str()).collect())
+            .collect();
+        assert_eq!(text, vec![vec!["a", "b"], vec!["c", "d"]]);
     }
 
     fn white(width: u32, height: u32) -> RgbaImage {

@@ -7,6 +7,7 @@ import type { Annotation } from "../../editor/types";
 import {
   flattenRows,
   rowRange,
+  selectedIndices,
   selectedText,
   selectionBounds,
   wordIndexAt,
@@ -179,7 +180,11 @@ export function TextSelectLayer({
     if (i !== null) setRange(rowRange(words, i));
   }
 
-  const [from, to] = range ? [Math.min(...range), Math.max(...range)] : [-1, -1];
+  const picked = useMemo(
+    () => new Set(range ? selectedIndices(words, range[0], range[1]) : []),
+    [words, range],
+  );
+  const to = range ? Math.max(...range) : -1;
   // The Copy button sits under the end of the selection.
   const button = useMemo(() => {
     if (!range || dragging) return null;
@@ -216,7 +221,7 @@ export function TextSelectLayer({
       </div>
       {words.map((w, i) => {
         const css = toCss(w, scale);
-        const selected = i >= from && i <= to;
+        const selected = picked.has(i);
         return (
           <span
             key={i}
