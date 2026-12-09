@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { Copy } from "lucide-react";
 import { copySelectedText, recognizeWords } from "../../lib/ipc";
 import { flatten, type PixelCanvas } from "../../editor/flatten";
-import { toCss, toDevice, type Size } from "../../overlay/selection";
+import { toCss, toDevice, type Rect, type Size } from "../../overlay/selection";
+import type { Annotation } from "../../editor/types";
 import {
   flattenRows,
   rowRange,
@@ -20,19 +21,35 @@ interface Props {
   scale: number;
   /** The frame pixels, or null while they load (macOS). */
   pixelSource: CanvasImageSource | null;
+  /**
+   * Only read this area (device pixels), with these annotations drawn in so
+   * redacted / blurred text is never read. Default: the whole screen.
+   */
+  area?: Rect;
+  objects?: Annotation[];
+  /** Esc goes back (to the editor) instead of cancelling the capture. */
+  onClose?: () => void;
 }
 
 type Status = "reading" | "ready" | "failed";
 
 /** Padding (device pixels) around the selected words in the History image. */
 const HISTORY_PAD = 16;
+const NO_OBJECTS: Annotation[] = [];
 
 /**
  * "Copy text" mode (SPEC F12): the text on the frozen screen is recognised,
  * then selected with the pointer like Live Text. Drag across words, ⌘A for
  * all, ⌘C / Enter / Copy to copy, Esc (the selection layer) to cancel.
  */
-export function TextSelectLayer({ frame, scale, pixelSource }: Props) {
+export function TextSelectLayer({
+  frame,
+  scale,
+  pixelSource,
+  area,
+  objects = NO_OBJECTS,
+  onClose,
+}: Props) {
   const services = useOverlay();
   const [status, setStatus] = useState<Status>("reading");
   const [words, setWords] = useState<FlatWord[]>([]);
@@ -41,7 +58,22 @@ export function TextSelectLayer({ frame, scale, pixelSource }: Props) {
   const [busy, setBusy] = useState(false);
   const started = useRef(false);
 
-  // Read the whole screen once the pixels are there.
+  // The area to read: the selection, or the whole screen.
+  const region = useMemo(
+    () =>
+      area
+        ? {
+            x: Math.round(area.x),
+            y: Math.round(area.y),
+            width: Math.round(area.width),
+            height: Math.round(area.height),
+          }
+        : { x: 0, y: 0, ...frame },
+    [area, frame],
+  );
+  const objectsRef = useRef(objects);
+
+  // Read the text once the pixels are there.
   useEffect(() => {
     const source = pixelSource as unknown as PixelCanvas | null;
     if (started.current || !source || typeof source.getContext !== "function") return;
@@ -49,29 +81,37 @@ export function TextSelectLayer({ frame, scale, pixelSource }: Props) {
     Promise.resolve()
       .then(() =>
         recognizeWords(
-          flatten(source, { x: 0, y: 0, ...frame }, [], { scale, includeRulers: false }),
+          flatten(source, region, objectsRef.current, { scale, includeRulers: false }),
           services.displayId,
         ),
       )
       .then((rows) => {
-        setWords(flattenRows(rows));
+        // Word boxes come relative to the area; move them onto the frame.
+        const shifted = rows.map((row) =>
+          row.map((w) => ({ ...w, x: w.x + region.x, y: w.y + region.y })),
+        );
+        setWords(flattenRows(shifted));
         setStatus("ready");
       })
       .catch((err) => {
         setStatus("failed");
         services.toast(err instanceof Error ? err.message : String(err), "error");
       });
-  }, [pixelSource, frame, scale, services]);
+  }, [pixelSource, region, scale, services]);
 
   async function copy() {
     if (!range || busy) return;
     const source = pixelSource as unknown as PixelCanvas | null;
     if (!source) return;
     const text = selectedText(words, range[0], range[1]);
-    const area = selectionBounds(words, range[0], range[1], HISTORY_PAD, frame);
+    // History keeps the selected area as drawn, or (whole screen) the words.
+    const saved = area ? region : selectionBounds(words, range[0], range[1], HISTORY_PAD, frame);
     setBusy(true);
     try {
-      const image = flatten(source, area, [], { scale, includeRulers: false });
+      const image = flatten(source, saved, area ? objectsRef.current : [], {
+        scale,
+        includeRulers: false,
+      });
       await copySelectedText(text, image, services.displayId);
       // On success Rust closes the overlay and shows "Text copied".
     } catch (err) {
@@ -81,8 +121,10 @@ export function TextSelectLayer({ frame, scale, pixelSource }: Props) {
     }
   }
   const copyRef = useRef(copy);
+  const onCloseRef = useRef(onClose);
   useEffect(() => {
     copyRef.current = copy;
+    onCloseRef.current = onClose;
   });
 
   useEffect(() => {
@@ -90,6 +132,14 @@ export function TextSelectLayer({ frame, scale, pixelSource }: Props) {
       if (document.querySelector('[aria-modal="true"]')) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
+      if (e.key === "Escape" && onCloseRef.current) {
+        // Back to the editor; the capture stays open.
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (mod || e.key === "Enter") e.stopImmediatePropagation();
       if (mod && key === "a") {
         e.preventDefault();
         if (words.length) setRange([0, words.length - 1]);
@@ -98,8 +148,9 @@ export function TextSelectLayer({ frame, scale, pixelSource }: Props) {
         if (!e.repeat) void copyRef.current();
       }
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    // Capture phase: before the selection layer (Esc would cancel the capture).
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [words]);
 
   function indexAt(event: PointerEvent) {
@@ -136,14 +187,16 @@ export function TextSelectLayer({ frame, scale, pixelSource }: Props) {
     return { left: last.x + last.width - 72, top: last.y + last.height + 8 };
   }, [range, dragging, words, to, scale]);
 
+  const where = area ? "in this area" : "on this screen";
+  const esc = onClose ? "Esc back" : "Esc cancel";
   const hint =
     status === "reading"
-      ? "Reading the text on this screen…"
+      ? `Reading the text ${where}…`
       : status === "failed"
-        ? "Text recognition failed · Esc cancel"
+        ? `Text recognition failed · ${esc}`
         : words.length === 0
-          ? "No text found on this screen · Esc cancel"
-          : `Drag over the text to select it · ${services.isMac ? "⌘A" : "Ctrl+A"} all · ${services.isMac ? "⌘C" : "Ctrl+C"} copy · Esc cancel`;
+          ? `No text found ${where} · ${esc}`
+          : `Drag over the text to select it · ${services.isMac ? "⌘A" : "Ctrl+A"} all · ${services.isMac ? "⌘C" : "Ctrl+C"} copy · ${esc}`;
 
   return (
     <div

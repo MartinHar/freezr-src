@@ -33,6 +33,7 @@ import {
   type Doc,
 } from "../../editor/history";
 import { FONT_FAMILY, renderAnnotations } from "../../editor/render";
+import { TextSelectLayer } from "./TextSelectLayer";
 import { placeByKeyboard } from "../../editor/keyboardPlace";
 import { snapRuler } from "../../editor/ruler";
 import {
@@ -175,6 +176,8 @@ export function Editor({
   const [toolbarSize, setToolbarSize] = useState<Size>({ width: 760, height: 44 });
   const [rulerOverride, setRulerOverride] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  // ⌥⇧T with the toolbar up: select words inside the area (annotations drawn in).
+  const [textPick, setTextPick] = useState<Annotation[] | null>(null);
   const busyRef = useRef(false);
 
   // Saved settings (they may arrive after the editor opened) plus changes made now.
@@ -406,9 +409,9 @@ export function Editor({
   // --- Output (copy / save) ------------------------------------------------------
 
   // Latest values for window key handlers and async output.
-  const keyState = useRef({ selectedId, textEdit, tool, doc, includeRulers, docked });
+  const keyState = useRef({ selectedId, textEdit, tool, doc, includeRulers, docked, textPick });
   useEffect(() => {
-    keyState.current = { selectedId, textEdit, tool, doc, includeRulers, docked };
+    keyState.current = { selectedId, textEdit, tool, doc, includeRulers, docked, textPick };
   });
 
   /** The objects to export, including text that is still being typed. */
@@ -469,10 +472,20 @@ export function Editor({
     outputRef.current = output;
   });
 
-  // The "Copy text" hotkey while the toolbar is up: copy this selection's text.
+  // The "Copy text" hotkey while the toolbar is up: select words in this area.
+  const openTextPickRef = useRef(() => {});
+  useEffect(() => {
+    openTextPickRef.current = () => {
+      if (keyState.current.textPick) return;
+      const objects = exportObjects();
+      commitText();
+      setSelectedId(null);
+      setTextPick(objects);
+    };
+  });
   useEffect(() => {
     if (docked) return;
-    const unlisten = onTextHotkey(() => void outputRef.current("copyText"));
+    const unlisten = onTextHotkey(() => openTextPickRef.current());
     return () => {
       unlisten.then((fn) => fn()).catch(() => {});
     };
@@ -673,6 +686,8 @@ export function Editor({
     function onKeyDown(e: KeyboardEvent) {
       // A modal dialog (shortcuts cheat sheet) has the keyboard.
       if (document.querySelector('[aria-modal="true"]')) return;
+      // Selecting words: the text layer has the keyboard.
+      if (keyState.current.textPick) return;
       const { selectedId, textEdit } = keyState.current;
       if (textEdit) {
         // Save works while typing; ⌘C stays "copy the selected text".
@@ -907,20 +922,31 @@ export function Editor({
         cursor &&
         pixel &&
         floating(<Loupe cursor={cursor} pixel={pixel} source={pixelSource} viewport={viewport} />)}
-      {floating(
-        ring ? (
-          <RingToolbar {...toolbarProps} shape={ring} selection={cssSel} viewport={viewport} />
-        ) : (
-          <Toolbar
-            ref={toolbarRef}
-            {...toolbarProps}
-            island={toolbarStyle === "island"}
-            left={tb.x}
-            top={tb.y}
-            side={tb.side}
-          />
-        ),
+      {textPick && (
+        <TextSelectLayer
+          frame={frame}
+          scale={scale}
+          pixelSource={pixelSource}
+          area={selection}
+          objects={textPick}
+          onClose={() => setTextPick(null)}
+        />
       )}
+      {!textPick &&
+        floating(
+          ring ? (
+            <RingToolbar {...toolbarProps} shape={ring} selection={cssSel} viewport={viewport} />
+          ) : (
+            <Toolbar
+              ref={toolbarRef}
+              {...toolbarProps}
+              island={toolbarStyle === "island"}
+              left={tb.x}
+              top={tb.y}
+              side={tb.side}
+            />
+          ),
+        )}
     </div>
   );
 }

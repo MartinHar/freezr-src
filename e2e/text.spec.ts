@@ -117,3 +117,46 @@ test("no text on the screen: the hint says so", async ({ page, ipc }) => {
   await expect(page.getByTestId("text-select")).toHaveAttribute("data-status", "ready");
   await expect(page.getByText(/No text found on this screen/)).toBeVisible();
 });
+
+// ⌥⇧T with an area selected: the words inside the area are offered. The
+// default selection is device (200,200) 1200 x 800, so the fixture words move
+// by CSS (100,100): "world" CSS x 300–400, y 200–230; "line" 330–400, y 260–290.
+
+test("area selected, then ⌥⇧T: select words inside the area and copy them", async ({
+  page,
+  overlay,
+  ipc,
+}) => {
+  await overlay.openEditor();
+  await ipc.emit("text-hotkey");
+  await readyText(page);
+  expect(await ipc.calls("recognizeWords")).toEqual([[{ width: 1200, height: 800 }, 1]]);
+  await expect(page.getByText(/Drag over the text to select it .* Esc back/)).toBeVisible();
+  // The toolbar is out of the way while selecting words.
+  await expect(page.getByRole("button", { name: "Copy text" })).toBeHidden();
+  await page.mouse.move(310, 215);
+  await page.mouse.down();
+  await page.mouse.move(360, 275);
+  await page.mouse.up();
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => ipc.calls("copySelectedText")).toEqual([[SIZE, 1, "world\nSecond line"]]);
+  // ⌘C did not also copy the image.
+  expect(await ipc.calls("copyImage")).toEqual([]);
+});
+
+test("area text selection: Esc goes back to the toolbar, the capture stays", async ({
+  page,
+  overlay,
+  ipc,
+}) => {
+  await overlay.openEditor();
+  await ipc.emit("text-hotkey");
+  await readyText(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("text-select")).toBeHidden();
+  await expect(overlay.editor).toBeVisible();
+  expect(await ipc.count("cancelCapture")).toBe(0);
+  // Esc again cancels as usual.
+  await page.keyboard.press("Escape");
+  await expect.poll(() => ipc.count("cancelCapture")).toBe(1);
+});

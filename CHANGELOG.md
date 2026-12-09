@@ -17,6 +17,8 @@ All notable changes to Freezr. The format follows
 - **Select text on the screen** (⌥⇧T / Alt+Shift+T): the screen freezes and every word
   gets a faint highlight. Drag over the words you want (like selecting text in a document),
   then ⌘C / Ctrl+C, Enter or the Copy button. ⌘A selects all, double-click a line, Esc cancels.
+  With an area already selected, ⌥⇧T offers only the words inside that area (Esc goes back
+  to the toolbar).
 - **Capture one window** (⌥⇧W / Alt+Shift+W): hovering outlines the window under the pointer;
   a click selects exactly that window. Pressing it while selecting an area switches to window
   mode. Without the hotkey, capture works as before.

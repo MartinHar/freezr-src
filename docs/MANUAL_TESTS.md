@@ -94,7 +94,7 @@ Copy a capture with arrows, text and a blur (⌘C in the editor), then paste it 
 - [ ] Drag from the middle of one line to the middle of the next. → Only the words you crossed are highlighted strongly; a Copy button appears. ⌘C (or Enter, or the button), paste in Notes. → Exactly those words, with the line break.
 - [ ] ⌥⇧T, ⌘A, ⌘C. → All the text on the screen. Double-click a line → that line. Shift-click → extends the selection. Esc → cancels, nothing copied.
 - [ ] ⌥⇧T on an empty desktop. → "No text found on this screen".
-- [ ] Capture with the toolbar up, then press ⌥⇧T. → The text of the current selection is copied.
+- [ ] Select an area (toolbar up), then press ⌥⇧T. → Toolbar hides, only the words inside the area are highlighted; drag over some, ⌘C → exactly those words. Esc → back to the toolbar. A redacted word is never highlighted.
 - [ ] Text in Russian, German, French (no setting changed). → Recognised. Note which languages fail (Armenian probably does).
 - [ ] Redact one word, then Copy text. → That word is not in the pasted text.
 - [ ] Select an area with no text (a photo or empty space), then Copy text. → "No text found…", the overlay stays open; a new selection tries again.

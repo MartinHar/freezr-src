@@ -86,7 +86,11 @@ Works like Live Text in Preview: Freezr reads all the text on the screen, then y
 | 3.7 | ⌥⇧T, **⌘A**, ⌘C. | All the text on the screen is copied. | |
 | 3.8 | ⌥⇧T, select words, then **Esc**. | The overlay closes; the clipboard is unchanged. | |
 | 3.9 | ⌥⇧T on an empty desktop or a photo with no text. | "No text found on this screen · Esc cancel". | |
-| 3.10 | ⇧⌘X, select an area (the toolbar appears), then press ⌥⇧T. | The text of the current selection is copied (the area way still works). | |
+| 3.10 | ⇧⌘X, select an area (the toolbar appears), then press **⌥⇧T**. | The toolbar hides; only the words **inside your area** get the faint highlight; the hint says "Drag over the text to select it · … · Esc back". | |
+| 3.10a | Drag over some words in the area, ⌘C, paste in Notes. | Exactly those words. The capture saved in History is the whole area you selected. | |
+| 3.10b | Area selected → ⌥⇧T → **Esc**. | Back to the toolbar with the area and your annotations; a second Esc cancels. | |
+| 3.10c | Area selected, redact one word, then ⌥⇧T. | The redacted word has no highlight and cannot be copied. | |
+| 3.10d | Area selected → toolbar **Copy text** button (or ⇧⌘C). | Still copies all the text of the area at once. | |
 | 3.11 | ⇧⌘X, then press ⌥⇧T **before** selecting anything. | Switches to text selection (as in 3.1). | |
 | 3.12 | External monitor: press ⌥⇧T with text on both displays. | Text is highlighted on both; select and copy on either. | |
 | 3.13 | Settings → Shortcuts → change Copy text to another combo (for example ⌃⌥T). Try the old and the new one. | The old combo does nothing; the new one works. Change it back afterwards. | |
