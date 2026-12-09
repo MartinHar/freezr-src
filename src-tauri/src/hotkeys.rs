@@ -25,14 +25,16 @@ pub enum HotkeyAction {
     CaptureRegion,
     CaptureScrolling,
     Record,
+    CaptureText,
     OpenHistory,
 }
 
 impl HotkeyAction {
-    pub const ALL: [HotkeyAction; 4] = [
+    pub const ALL: [HotkeyAction; 5] = [
         HotkeyAction::CaptureRegion,
         HotkeyAction::CaptureScrolling,
         HotkeyAction::Record,
+        HotkeyAction::CaptureText,
         HotkeyAction::OpenHistory,
     ];
 
@@ -42,6 +44,7 @@ impl HotkeyAction {
             HotkeyAction::CaptureRegion => "Capture region",
             HotkeyAction::CaptureScrolling => "Scrolling capture",
             HotkeyAction::Record => "Record GIF",
+            HotkeyAction::CaptureText => "Copy text",
             HotkeyAction::OpenHistory => "Open history",
         }
     }
@@ -53,6 +56,7 @@ impl Shortcuts {
             HotkeyAction::CaptureRegion => &self.capture_region,
             HotkeyAction::CaptureScrolling => &self.capture_scrolling,
             HotkeyAction::Record => &self.record,
+            HotkeyAction::CaptureText => &self.capture_text,
             HotkeyAction::OpenHistory => &self.open_history,
         }
     }
@@ -62,6 +66,7 @@ impl Shortcuts {
             HotkeyAction::CaptureRegion => &mut self.capture_region,
             HotkeyAction::CaptureScrolling => &mut self.capture_scrolling,
             HotkeyAction::Record => &mut self.record,
+            HotkeyAction::CaptureText => &mut self.capture_text,
             HotkeyAction::OpenHistory => &mut self.open_history,
         };
         *slot = combo;
@@ -321,6 +326,14 @@ impl Hotkeys {
         match action {
             HotkeyAction::OpenHistory => crate::show_main_window(app, crate::MainTab::History),
             HotkeyAction::CaptureRegion => crate::overlay::trigger_capture(app),
+            HotkeyAction::CaptureText => {
+                if crate::overlay::is_open(app) {
+                    // The overlay copies the text of its current selection.
+                    let _ = app.emit("text-hotkey", ());
+                } else {
+                    crate::overlay::trigger_text_capture(app);
+                }
+            }
             HotkeyAction::CaptureScrolling => {
                 if crate::scroll::is_active(app) {
                     crate::scroll::step(app);

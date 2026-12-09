@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { emptyDoc, type Doc } from "../../editor/history";
-import { onRecordHotkey, onScrollHotkey } from "../../lib/ipc";
+import { copyImageText, onRecordHotkey, onScrollHotkey, onTextHotkey } from "../../lib/ipc";
+import { flatten, type PixelCanvas } from "../../editor/flatten";
 import { useOverlay, type OverlayServices } from "./context";
 import { placeLabel } from "../../overlay/placement";
 import {
@@ -53,24 +54,28 @@ interface Props {
   scrollIntent?: boolean;
   /** Started with the record hotkey: confirming starts recording. */
   recordIntent?: boolean;
+  /** Started with the "Copy text" hotkey: the selection's text is copied on mouse-up. */
+  textIntent?: boolean;
 }
 
 /** What confirming the selection (Enter / double-click) does. */
-type Intent = "edit" | "scroll" | "record";
+type Intent = "edit" | "scroll" | "record" | "text";
 
 function labelText(r: Rect): string {
   return `${r.width} × ${r.height}`;
 }
 
-/** Enter / double-click: start scroll mode or recording, or show the toolbar. */
+/** Enter / double-click: start scroll mode or recording, copy text, or show the toolbar. */
 function confirmSelection(
   selection: Rect,
   intent: Intent,
   services: OverlayServices,
   setPhase: (phase: Phase) => void,
+  readText: (selection: Rect) => void,
 ) {
   if (intent === "scroll" && services.startScroll) services.startScroll(selection);
   else if (intent === "record" && services.startRecord) services.startRecord(selection);
+  else if (intent === "text") readText(selection);
   else setPhase("editing");
 }
 
@@ -88,10 +93,11 @@ export function SelectionLayer({
   onPhaseChange,
   scrollIntent = false,
   recordIntent = false,
+  textIntent = false,
 }: Props) {
   const services = useOverlay();
   const [intent, setIntent] = useState<Intent>(
-    scrollIntent ? "scroll" : recordIntent ? "record" : "edit",
+    scrollIntent ? "scroll" : recordIntent ? "record" : textIntent ? "text" : "edit",
   );
   const [selection, setSelection] = useState<Rect | null>(null);
   // Annotations of this capture; kept when going back to adjust the selection.
@@ -108,10 +114,46 @@ export function SelectionLayer({
     height: window.innerHeight,
   });
 
-  // Latest values for the window key handler.
-  const state = useRef({ selection, phase, onCancel, intent, services });
+  // "Copy text" (SPEC F12) straight from the selection, without the toolbar.
+  // macOS: the pixels arrive shortly after the overlay; a selection made
+  // before that is read as soon as they are there.
+  const reading = useRef(false);
+  const pendingText = useRef<Rect | null>(null);
+  function readText(target: Rect) {
+    const source = pixelSource as unknown as PixelCanvas | null;
+    services.toast("Reading text…");
+    if (!source || typeof (source as { getContext?: unknown }).getContext !== "function") {
+      pendingText.current = target;
+      return;
+    }
+    if (reading.current) return;
+    reading.current = true;
+    let image;
+    try {
+      image = flatten(source, target, [], { scale, includeRulers: false });
+    } catch (err) {
+      reading.current = false;
+      services.toast(err instanceof Error ? err.message : String(err), "error");
+      return;
+    }
+    // On success Rust closes the overlay; otherwise the message shows here.
+    copyImageText(image, services.displayId)
+      .catch((err) => services.toast(err instanceof Error ? err.message : String(err), "error"))
+      .finally(() => {
+        reading.current = false;
+      });
+  }
   useEffect(() => {
-    state.current = { selection, phase, onCancel, intent, services };
+    const waiting = pendingText.current;
+    if (!pixelSource || !waiting) return;
+    pendingText.current = null;
+    readText(waiting);
+  });
+
+  // Latest values for the window key handler.
+  const state = useRef({ selection, phase, onCancel, intent, services, readText });
+  useEffect(() => {
+    state.current = { selection, phase, onCancel, intent, services, readText };
   });
 
   // The scrolling-capture or record hotkey while the overlay is open: use the
@@ -127,8 +169,16 @@ export function SelectionLayer({
       if (selection && services.startRecord) services.startRecord(selection);
       else setIntent("record");
     });
+    // While the toolbar is up the editor handles it (with the annotations).
+    const unlistenText = onTextHotkey(() => {
+      const { selection, phase, readText } = state.current;
+      if (phase !== "selecting") return;
+      if (selection) readText(selection);
+      else setIntent("text");
+    });
     return () => {
-      for (const p of [unlistenScroll, unlistenRecord]) p.then((fn) => fn()).catch(() => {});
+      for (const p of [unlistenScroll, unlistenRecord, unlistenText])
+        p.then((fn) => fn()).catch(() => {});
     };
   }, []);
 
@@ -154,7 +204,7 @@ export function SelectionLayer({
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      const { selection, phase, onCancel, intent, services } = state.current;
+      const { selection, phase, onCancel, intent, services, readText } = state.current;
       const key = event.key;
       // Martin's change: Esc always cancels the capture and returns to the
       // screen, in one press (typing a text and open popovers handle Esc first).
@@ -195,15 +245,17 @@ export function SelectionLayer({
 
       if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === "a") {
         event.preventDefault();
-        setSelection(selectAll(frame));
+        const all = selectAll(frame);
+        setSelection(all);
         // Screenshots show the toolbar right away; scroll / record still wait for Enter.
         if (intent === "edit") setPhase("editing");
+        else if (intent === "text") readText(all);
         return;
       }
       if (!selection) return;
       if (key === "Enter") {
         event.preventDefault();
-        confirmSelection(selection, intent, services, setPhase);
+        confirmSelection(selection, intent, services, setPhase, readText);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -254,9 +306,11 @@ export function SelectionLayer({
 
   function onPointerUp() {
     if (drag && (drag.kind !== "create" || drag.moved) && selection) {
-      setSelection(finalize(selection, frame));
-      // The toolbar appears on mouse-up, no Enter needed.
+      const done = finalize(selection, frame);
+      setSelection(done);
+      // The toolbar appears on mouse-up, no Enter needed; text is read at once.
       if (intent === "edit") setPhase("editing");
+      else if (intent === "text") readText(done);
     }
     setDrag(null);
   }
@@ -283,7 +337,7 @@ export function SelectionLayer({
     if (phase !== "selecting" || !selection) return;
     const p = toDevice({ x: event.clientX, y: event.clientY }, scale);
     if (hitTest(selection, p, 0) !== "inside") return;
-    confirmSelection(selection, intent, services, setPhase);
+    confirmSelection(selection, intent, services, setPhase, readText);
   }
 
   const css = selection ? toCss(selection, scale) : null;
@@ -324,7 +378,9 @@ export function SelectionLayer({
         <div className="scroll-hint" role="status" data-testid="scroll-hint">
           {intent === "scroll"
             ? "Scrolling capture: select the area to scroll, then press Enter"
-            : "Record GIF: select the area to record, then press Enter"}
+            : intent === "record"
+              ? "Record GIF: select the area to record, then press Enter"
+              : "Copy text: select the area with the text"}
         </div>
       )}
       {css && (
@@ -362,31 +418,34 @@ export function SelectionLayer({
           viewport={viewport}
           doc={doc}
           setDoc={setDoc}
-        />
-      )}
-      {phase === "editing" && css && (
-        <div
-          className="edit-handles"
-          style={{ left: css.x, top: css.y, width: css.width, height: css.height }}
         >
-          {EDGES.map((e) => (
-            <span
-              key={e}
-              className={`edge edge-${e}`}
-              data-testid={`edit-edge-${e}`}
-              onPointerDown={onEditEdgeDown}
-            />
-          ))}
-          {HANDLES.map((h) => (
-            <span
-              key={h}
-              className={`handle handle-${h}`}
-              data-testid={`edit-handle-${h}`}
-              style={{ cursor: cursorFor(h) }}
-              onPointerDown={(e) => onEditHandleDown(e, h)}
-            />
-          ))}
-        </div>
+          {/* Inside the editor: above the drawing surface, below the toolbar
+              and its menus (a menu over the selection's edge stays clickable). */}
+          {css && (
+            <div
+              className="edit-handles"
+              style={{ left: css.x, top: css.y, width: css.width, height: css.height }}
+            >
+              {EDGES.map((e) => (
+                <span
+                  key={e}
+                  className={`edge edge-${e}`}
+                  data-testid={`edit-edge-${e}`}
+                  onPointerDown={onEditEdgeDown}
+                />
+              ))}
+              {HANDLES.map((h) => (
+                <span
+                  key={h}
+                  className={`handle handle-${h}`}
+                  data-testid={`edit-handle-${h}`}
+                  style={{ cursor: cursorFor(h) }}
+                  onPointerDown={(e) => onEditHandleDown(e, h)}
+                />
+              ))}
+            </div>
+          )}
+        </Editor>
       )}
     </div>
   );

@@ -78,7 +78,10 @@ const frameLoaded: Promise<void> = pictureUrl
 
 window.__ipc = {
   calls: [],
-  emit: (event, payload) => handlers.get(event)?.(payload),
+  emit: (event, payload) => {
+    if (event === "text-hotkey") for (const h of [...textHotkeyHandlers]) h();
+    else handlers.get(event)?.(payload);
+  },
   lastImage: null,
   failNext: {},
 };
@@ -97,6 +100,7 @@ export const META: FrameMeta = {
   drawnNatively: false,
   scrolling: false,
   recording: false,
+  text: false,
 };
 
 export function frameUrl(): string {
@@ -142,6 +146,7 @@ const settings: Settings = {
   shortcuts: {
     captureRegion: "CmdOrCtrl+Shift+X",
     captureScrolling: "Alt+Shift+S",
+    captureText: "Alt+Shift+T",
     record: "Alt+Shift+R",
     openHistory: "Alt+Shift+H",
   },
@@ -197,6 +202,10 @@ async function output(name: string, image: RawImage, ...args: unknown[]) {
 
 export async function copyImage(image: RawImage, displayId: number) {
   await output("copyImage", image, displayId);
+}
+
+export async function copyImageText(image: RawImage, displayId: number) {
+  await output("copyImageText", image, displayId);
 }
 
 export async function saveImage(image: RawImage, displayId: number, saveAs = false) {
@@ -301,6 +310,14 @@ export async function startRecording(region: unknown, options?: unknown) {
   record("startRecording", region, options ?? null);
 }
 
+/** Several components listen (selection layer and editor), like Tauri's `listen`. */
+const textHotkeyHandlers = new Set<() => void>();
+
+export async function onTextHotkey(handler: () => void) {
+  textHotkeyHandlers.add(handler);
+  return () => void textHotkeyHandlers.delete(handler);
+}
+
 export async function onRecordHotkey(handler: () => void) {
   const h: Handler = () => handler();
   handlers.set("record-hotkey", h);
@@ -371,6 +388,7 @@ const HOTKEYS = [
   ["capture_region", "Capture region", "CmdOrCtrl+Shift+X"],
   ["capture_scrolling", "Scrolling capture", "Alt+Shift+S"],
   ["record", "Record GIF", "Alt+Shift+R"],
+  ["capture_text", "Copy text", "Alt+Shift+T"],
   ["open_history", "Open history", "Alt+Shift+H"],
 ].map(([action, label, combo]) => ({ action, label, combo, defaultCombo: combo, error: null }));
 
@@ -565,6 +583,10 @@ async function historyCall(name: string, ...args: unknown[]) {
     delete window.__ipc.failNext[name];
     throw failure;
   }
+}
+
+export async function historyCopyText(id: number) {
+  await historyCall("historyCopyText", id);
 }
 
 export async function historyCopy(id: number) {

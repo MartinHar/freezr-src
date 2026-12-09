@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Search } from "lucide-react";
 import {
   historyCopy,
+  historyCopyText,
   historyDelete,
   historyList,
   historyOpenInEditor,
@@ -342,6 +343,19 @@ export function HistoryTab({ settings, onSettingsChanged }: Props) {
         }
         void attempt(() => historyCopy(first.id), "Copied to clipboard");
         return;
+      case "copyText":
+        if (ids.length > 1) {
+          showToast({ text: "Copy text works on one capture at a time." });
+          return;
+        }
+        if (first.kind === "gif") {
+          showToast({ text: "Text can't be copied from a recording. Use a screenshot instead." });
+          return;
+        }
+        // Recognition takes a moment on large captures.
+        showToast({ text: "Reading text…" });
+        void attempt(() => historyCopyText(first.id), "Text copied");
+        return;
       case "save":
         void attempt(async () => {
           const n = await historySaveAs(ids);
@@ -369,7 +383,7 @@ export function HistoryTab({ settings, onSettingsChanged }: Props) {
     const mod = mac ? e.metaKey : e.ctrlKey;
     const key = e.key.toLowerCase();
     let action: ActionId | null = null;
-    if (mod && !e.altKey && key === "c") action = "copy";
+    if (mod && !e.altKey && key === "c") action = e.shiftKey ? "copyText" : "copy";
     else if (mod && !e.altKey && key === "s") action = "save";
     else if (mod && !e.altKey && key === "r") action = "reveal";
     else if (!mod && !e.altKey && key === "e") action = "edit";

@@ -1,6 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { copyImage, copyText, saveImage, type ToolStyle } from "../../lib/ipc";
+import {
+  copyImage,
+  copyImageText,
+  copyText,
+  onTextHotkey,
+  saveImage,
+  type ToolStyle,
+} from "../../lib/ipc";
 import { flatten, type PixelCanvas } from "../../editor/flatten";
 import {
   LINE_HEIGHT,
@@ -92,6 +99,11 @@ interface Props {
   docked?: boolean;
   /** CSS zoom of the document view (document mode). */
   zoom?: number;
+  /**
+   * Drawn above the annotations but below the toolbar and its menus (the
+   * selection's resize handles and border strips).
+   */
+  children?: React.ReactNode;
 }
 
 function clampTo(p: Point, r: Rect): Point {
@@ -140,6 +152,7 @@ export function Editor({
   setDoc,
   docked = false,
   zoom = 1,
+  children,
 }: Props) {
   const services = useOverlay();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -417,7 +430,7 @@ export function Editor({
     return [...list, { id: "pending-text", type: "text", at: edit.at, text, style: edit.style }];
   }
 
-  async function output(kind: "copy" | "save" | "saveAs") {
+  async function output(kind: "copy" | "copyText" | "save" | "saveAs") {
     if (busyRef.current) return;
     const source = pixelSource as unknown as PixelCanvas | null;
     if (!source || typeof (source as { getContext?: unknown }).getContext !== "function") {
@@ -436,6 +449,10 @@ export function Editor({
       if (kind === "copy") {
         await copyImage(image, services.displayId);
         setCopiedAt((n) => (n ?? 0) + 1);
+      } else if (kind === "copyText") {
+        // The flattened image: text under blur / redact is never recognised.
+        services.toast("Reading text…");
+        await copyImageText(image, services.displayId);
       } else await saveImage(image, services.displayId, kind === "saveAs");
       // On success Rust closes the overlay and shows the toast.
     } catch (err) {
@@ -451,6 +468,15 @@ export function Editor({
   useEffect(() => {
     outputRef.current = output;
   });
+
+  // The "Copy text" hotkey while the toolbar is up: copy this selection's text.
+  useEffect(() => {
+    if (docked) return;
+    const unlisten = onTextHotkey(() => void outputRef.current("copyText"));
+    return () => {
+      unlisten.then((fn) => fn()).catch(() => {});
+    };
+  }, [docked]);
 
   /** Enter: add the current tool's annotation in the middle (keyboard only). */
   function placeWithKeyboard() {
@@ -678,7 +704,8 @@ export function Editor({
         e.preventDefault();
         e.stopImmediatePropagation();
         if (e.repeat) return;
-        void outputRef.current(key === "c" ? "copy" : e.shiftKey ? "saveAs" : "save");
+        if (key === "c") void outputRef.current(e.shiftKey ? "copyText" : "copy");
+        else void outputRef.current(e.shiftKey ? "saveAs" : "save");
         return;
       }
       if (mod && e.key.toLowerCase() === "z") {
@@ -787,6 +814,7 @@ export function Editor({
     onCopy: () => void output("copy"),
     onSave: () => void output("save"),
     onSaveAs: () => void output("saveAs"),
+    onCopyText: () => void output("copyText"),
     busy,
     copiedAt,
     onScrollCapture:
@@ -874,6 +902,7 @@ export function Editor({
           onPointerDown={(e) => e.stopPropagation()}
         />
       )}
+      {children}
       {tool === "picker" &&
         cursor &&
         pixel &&

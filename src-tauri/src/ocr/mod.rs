@@ -1,0 +1,355 @@
+//! Text recognition (SPEC F12): the text inside an image, as plain text.
+//!
+//! The OS engine does the work, on the device: macOS Vision
+//! (`VNRecognizeTextRequest`), Windows `Windows.Media.Ocr`. Each engine sits
+//! behind [`Engine`]. The shared part here is unit-tested: tall images are cut
+//! into tiles at blank rows (engines read small text badly when a long
+//! scrolling capture is scaled down), and the recognised lines are put back
+//! into reading order.
+
+use std::fmt;
+
+use crate::output::RgbaImage;
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "windows")]
+mod windows;
+
+/// One recognised line, with its box in pixels of the image it came from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextLine {
+    pub text: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OcrError {
+    /// The engine ran but found nothing.
+    NoText,
+    /// No engine on this system (Windows without an OCR language, Linux).
+    Unavailable(String),
+    Failed(String),
+}
+
+impl fmt::Display for OcrError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoText => write!(
+                f,
+                "No text found here. Select an area with text, or use Copy for the image."
+            ),
+            Self::Unavailable(detail) => write!(
+                f,
+                "Text recognition is not available on this computer ({detail})."
+            ),
+            Self::Failed(detail) => write!(
+                f,
+                "Freezr could not read the text. Try again, or select a smaller area. ({detail})"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for OcrError {}
+
+/// A platform OCR engine.
+pub trait Engine {
+    /// Largest image (width, height) the engine reads well in one go.
+    fn max_size(&self) -> (u32, u32);
+    /// Lines found in `image` (no larger than [`Engine::max_size`]).
+    fn recognize(&self, image: &RgbaImage) -> Result<Vec<TextLine>, OcrError>;
+}
+
+/// The text in `image`, in reading order, using this system's engine.
+pub fn recognize_text(image: &RgbaImage) -> Result<String, OcrError> {
+    #[cfg(target_os = "macos")]
+    let engine = macos::Vision;
+    #[cfg(target_os = "windows")]
+    let engine = windows::WindowsOcr::new()?;
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    return Err(OcrError::Unavailable("unsupported system".into()));
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    recognize_with(&engine, image)
+}
+
+/// [`recognize_text`] with a given engine: scale down if too wide, read the
+/// image tile by tile, and join the lines.
+pub fn recognize_with(engine: &dyn Engine, image: &RgbaImage) -> Result<String, OcrError> {
+    let (max_w, max_h) = engine.max_size();
+    let scaled;
+    let (image, factor) = if image.width > max_w {
+        let factor = f64::from(image.width) / f64::from(max_w);
+        scaled = image.clone().into_standard_size(factor);
+        (&scaled, factor)
+    } else {
+        (image, 1.0)
+    };
+    let mut lines = Vec::new();
+    for (top, bottom) in tile_rows(image, max_h) {
+        let tile = crop_rows(image, top, bottom);
+        for mut line in engine.recognize(&tile)? {
+            line.y += f64::from(top);
+            lines.push(line);
+        }
+    }
+    // Back to the caller's pixels (only the order matters, but keep it honest).
+    for line in &mut lines {
+        line.x *= factor;
+        line.y *= factor;
+        line.width *= factor;
+        line.height *= factor;
+    }
+    let text = layout(lines);
+    if text.is_empty() {
+        Err(OcrError::NoText)
+    } else {
+        Ok(text)
+    }
+}
+
+/// Row ranges `[top, bottom)` of at most `max_h` rows that cover the image.
+/// Each cut is moved up to the nearest blank row (all pixels about the same
+/// colour) in the lower third of the tile, so a line of text is not cut in
+/// half. Without a blank row the tile is cut at `max_h`.
+pub fn tile_rows(image: &RgbaImage, max_h: u32) -> Vec<(u32, u32)> {
+    let max_h = max_h.max(16);
+    let mut tiles = Vec::new();
+    let mut top = 0;
+    while top < image.height {
+        let limit = top.saturating_add(max_h);
+        if limit >= image.height {
+            tiles.push((top, image.height));
+            break;
+        }
+        let lowest = top + max_h * 2 / 3;
+        let cut = (lowest..limit)
+            .rev()
+            .find(|&y| is_blank_row(image, y))
+            .unwrap_or(limit);
+        tiles.push((top, cut));
+        top = cut;
+    }
+    tiles
+}
+
+fn is_blank_row(image: &RgbaImage, y: u32) -> bool {
+    let w = image.width as usize * 4;
+    let row = &image.data[y as usize * w..(y as usize + 1) * w];
+    let first = &row[..4];
+    row.as_chunks::<4>()
+        .0
+        .iter()
+        .all(|p| p.iter().zip(first).all(|(a, b)| a.abs_diff(*b) <= 12))
+}
+
+fn crop_rows(image: &RgbaImage, top: u32, bottom: u32) -> RgbaImage {
+    let w = image.width as usize * 4;
+    let data = image.data[top as usize * w..bottom as usize * w].to_vec();
+    RgbaImage {
+        width: image.width,
+        height: bottom - top,
+        data,
+    }
+}
+
+/// Plain text in reading order: lines whose boxes share most of their height
+/// form one row (joined left to right with a space); rows go top to bottom.
+pub fn layout(mut lines: Vec<TextLine>) -> String {
+    lines.retain(|l| !l.text.trim().is_empty());
+    lines.sort_by(|a, b| center(a).total_cmp(&center(b)));
+    let mut rows: Vec<Vec<TextLine>> = Vec::new();
+    for line in lines {
+        match rows.last_mut() {
+            Some(row) if row.iter().any(|other| same_row(other, &line)) => row.push(line),
+            _ => rows.push(vec![line]),
+        }
+    }
+    rows.into_iter()
+        .map(|mut row| {
+            row.sort_by(|a, b| a.x.total_cmp(&b.x));
+            row.iter()
+                .map(|l| l.text.trim())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn center(line: &TextLine) -> f64 {
+    line.y + line.height / 2.0
+}
+
+fn same_row(a: &TextLine, b: &TextLine) -> bool {
+    let overlap = (a.y + a.height).min(b.y + b.height) - a.y.max(b.y);
+    overlap > 0.5 * a.height.min(b.height)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(text: &str, x: f64, y: f64, width: f64, height: f64) -> TextLine {
+        TextLine {
+            text: text.into(),
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    fn white(width: u32, height: u32) -> RgbaImage {
+        RgbaImage::new(width, height, vec![255; (width * height * 4) as usize]).unwrap()
+    }
+
+    /// Dark pixels in rows `[from, to)` (a "line of text").
+    fn ink(image: &mut RgbaImage, from: u32, to: u32) {
+        let w = image.width as usize * 4;
+        for y in from..to {
+            for x in (0..w).step_by(8) {
+                image.data[y as usize * w + x..y as usize * w + x + 3].fill(0);
+            }
+        }
+    }
+
+    #[test]
+    fn layout_orders_rows_top_to_bottom() {
+        let text = layout(vec![
+            line("second", 10.0, 50.0, 80.0, 20.0),
+            line("first", 10.0, 10.0, 80.0, 20.0),
+            line("third", 10.0, 90.0, 80.0, 20.0),
+        ]);
+        assert_eq!(text, "first\nsecond\nthird");
+    }
+
+    #[test]
+    fn layout_joins_lines_on_one_row_left_to_right() {
+        let text = layout(vec![
+            line("Right", 400.0, 52.0, 60.0, 20.0),
+            line("Second line 42", 10.0, 50.0, 180.0, 22.0),
+            line("Top", 10.0, 10.0, 60.0, 20.0),
+        ]);
+        assert_eq!(text, "Top\nSecond line 42 Right");
+    }
+
+    #[test]
+    fn layout_keeps_close_but_separate_rows_apart() {
+        // Rows 4 px apart (tight line spacing) overlap by less than half.
+        let text = layout(vec![
+            line("a", 0.0, 0.0, 10.0, 20.0),
+            line("b", 0.0, 16.0, 10.0, 20.0),
+        ]);
+        assert_eq!(text, "a\nb");
+    }
+
+    #[test]
+    fn layout_drops_blank_lines_and_trims() {
+        assert_eq!(layout(vec![]), "");
+        let text = layout(vec![
+            line("  ", 0.0, 0.0, 10.0, 10.0),
+            line(" word ", 0.0, 30.0, 10.0, 10.0),
+        ]);
+        assert_eq!(text, "word");
+    }
+
+    #[test]
+    fn short_images_are_one_tile() {
+        assert_eq!(tile_rows(&white(10, 100), 300), vec![(0, 100)]);
+        assert_eq!(tile_rows(&white(10, 300), 300), vec![(0, 300)]);
+    }
+
+    #[test]
+    fn tall_images_are_cut_at_blank_rows() {
+        let mut image = white(40, 700);
+        // Text everywhere except a gap at rows 250..260.
+        ink(&mut image, 0, 250);
+        ink(&mut image, 260, 700);
+        let tiles = tile_rows(&image, 300);
+        assert_eq!(tiles[0], (0, 259));
+        assert_eq!(tiles.last().unwrap().1, 700);
+        for pair in tiles.windows(2) {
+            assert_eq!(pair[0].1, pair[1].0, "tiles touch");
+        }
+        assert!(tiles.iter().all(|(a, b)| b - a <= 300));
+    }
+
+    #[test]
+    fn without_a_blank_row_tiles_are_cut_at_the_limit() {
+        let mut image = white(40, 650);
+        ink(&mut image, 0, 650);
+        assert_eq!(
+            tile_rows(&image, 300),
+            vec![(0, 300), (300, 600), (600, 650)]
+        );
+    }
+
+    /// Engine that returns one line per tile, at the tile's top.
+    struct Fake {
+        max: (u32, u32),
+        seen: std::cell::RefCell<Vec<(u32, u32)>>,
+    }
+
+    impl Engine for Fake {
+        fn max_size(&self) -> (u32, u32) {
+            self.max
+        }
+        fn recognize(&self, image: &RgbaImage) -> Result<Vec<TextLine>, OcrError> {
+            let mut seen = self.seen.borrow_mut();
+            seen.push((image.width, image.height));
+            Ok(vec![line(
+                &format!("tile {}", seen.len()),
+                0.0,
+                0.0,
+                10.0,
+                10.0,
+            )])
+        }
+    }
+
+    #[test]
+    fn recognize_with_reads_every_tile_in_order() {
+        let fake = Fake {
+            max: (1000, 300),
+            seen: Default::default(),
+        };
+        let mut image = white(50, 650);
+        ink(&mut image, 0, 650);
+        let text = recognize_with(&fake, &image).unwrap();
+        assert_eq!(text, "tile 1\ntile 2\ntile 3");
+        assert_eq!(*fake.seen.borrow(), vec![(50, 300), (50, 300), (50, 50)]);
+    }
+
+    #[test]
+    fn too_wide_images_are_scaled_down_first() {
+        let fake = Fake {
+            max: (100, 1000),
+            seen: Default::default(),
+        };
+        recognize_with(&fake, &white(400, 200)).unwrap();
+        assert_eq!(*fake.seen.borrow(), vec![(100, 50)]);
+    }
+
+    struct Empty;
+    impl Engine for Empty {
+        fn max_size(&self) -> (u32, u32) {
+            (100, 100)
+        }
+        fn recognize(&self, _: &RgbaImage) -> Result<Vec<TextLine>, OcrError> {
+            Ok(vec![])
+        }
+    }
+
+    #[test]
+    fn no_lines_is_no_text() {
+        assert_eq!(
+            recognize_with(&Empty, &white(10, 10)),
+            Err(OcrError::NoText)
+        );
+        assert!(OcrError::NoText.to_string().starts_with("No text found"));
+    }
+}

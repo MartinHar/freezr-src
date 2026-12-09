@@ -51,6 +51,8 @@ pub struct CaptureState {
     scrolling: AtomicBool,
     /// Started with the record hotkey: confirming the selection records.
     recording: AtomicBool,
+    /// Started with the "Copy text" hotkey: the selection's text is copied.
+    text: AtomicBool,
 }
 
 impl CaptureState {
@@ -75,6 +77,7 @@ impl CaptureState {
             shown: Mutex::new(HashMap::new()),
             scrolling: AtomicBool::new(false),
             recording: AtomicBool::new(false),
+            text: AtomicBool::new(false),
         }
     }
 }
@@ -97,6 +100,8 @@ pub struct FrameMeta {
     pub scrolling: bool,
     /// Started with the record hotkey.
     pub recording: bool,
+    /// Started with the "Copy text" hotkey (SPEC F12).
+    pub text: bool,
 }
 
 /// Start a capture unless one is already running or shown.
@@ -114,12 +119,18 @@ pub fn trigger_recording_capture(app: &AppHandle) {
     trigger(app, Intent::Record);
 }
 
+/// "Copy text" hotkey: freeze, select, then copy the text in the selection.
+pub fn trigger_text_capture(app: &AppHandle) {
+    trigger(app, Intent::Text);
+}
+
 /// What confirming the selection does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Intent {
     Edit,
     Scroll,
     Record,
+    Text,
 }
 
 fn trigger(app: &AppHandle, intent: Intent) {
@@ -143,6 +154,7 @@ fn trigger(app: &AppHandle, intent: Intent) {
     state
         .recording
         .store(intent == Intent::Record, Ordering::SeqCst);
+    state.text.store(intent == Intent::Text, Ordering::SeqCst);
     let app = app.clone();
     std::thread::spawn(move || run_capture(&app, session));
 }
@@ -185,6 +197,7 @@ fn run_capture(app: &AppHandle, session: SessionId) {
     let native = frames.iter().all(|f| f.native.is_some());
     let scrolling = state.scrolling.load(Ordering::SeqCst);
     let recording = state.recording.load(Ordering::SeqCst);
+    let text = state.text.load(Ordering::SeqCst);
     let metas: Vec<FrameMeta> = frames
         .iter()
         .map(|f| FrameMeta {
@@ -197,6 +210,7 @@ fn run_capture(app: &AppHandle, session: SessionId) {
             drawn_natively: native,
             scrolling,
             recording,
+            text,
         })
         .collect();
     let displays: Vec<DisplayInfo> = frames.iter().map(|f| f.display.clone()).collect();
@@ -552,6 +566,7 @@ pub fn frozen_frame(app: &AppHandle, display_id: DisplayId) -> Option<FrameMeta>
         drawn_natively: cfg!(target_os = "macos"),
         scrolling: state.scrolling.load(Ordering::SeqCst),
         recording: state.recording.load(Ordering::SeqCst),
+        text: state.text.load(Ordering::SeqCst),
     })
 }
 

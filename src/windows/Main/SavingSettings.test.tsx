@@ -14,7 +14,13 @@ vi.mock("../../lib/ipc", () => ({
 
 function settings(saving: Partial<Settings["saving"]> = {}): Settings {
   return {
-    shortcuts: { captureRegion: "", captureScrolling: "", record: "", openHistory: "" },
+    shortcuts: {
+      captureRegion: "",
+      captureScrolling: "",
+      record: "",
+      captureText: "",
+      openHistory: "",
+    },
     saving: {
       directory: null,
       format: "png",

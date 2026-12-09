@@ -91,6 +91,7 @@ pub struct Shortcuts {
     pub capture_region: String,
     pub capture_scrolling: String,
     pub record: String,
+    pub capture_text: String,
     pub open_history: String,
 }
 
@@ -100,6 +101,7 @@ impl Default for Shortcuts {
             capture_region: "CmdOrCtrl+Shift+X".into(),
             capture_scrolling: "Alt+Shift+S".into(),
             record: "Alt+Shift+R".into(),
+            capture_text: "Alt+Shift+T".into(),
             open_history: "Alt+Shift+H".into(),
         }
     }

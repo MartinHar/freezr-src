@@ -11,6 +11,7 @@ Default shortcuts are listed below. If you changed them, use your own.
 | Capture | ⇧⌘X | Ctrl+Shift+X |
 | Scrolling capture | ⌥⇧S | Alt+Shift+S |
 | Record GIF | ⌥⇧R | Alt+Shift+R |
+| Copy text | ⌥⇧T | Alt+Shift+T |
 | History | ⌥⇧H | Alt+Shift+H |
 
 ---
@@ -73,6 +74,21 @@ Copy a capture with arrows, text and a blur (⌘C in the editor), then paste it 
 - [ ] **Shortcut clash.** Set the capture shortcut to one another app already uses. → Settings says it is taken (or the OS refuses it), and the old shortcut keeps working.
 - [ ] **Secure input.** With a password field focused (for example a browser login), press the capture shortcut. → Document what happens. macOS may block global shortcuts in secure input, which is acceptable if it is documented.
 
+### Copy text (OCR, step 14)
+
+- [ ] Capture a paragraph of a web page, then click toolbar **Copy text** (bar / island: the button left of Copy; Arc / Radial: More → Copy text), then paste in Notes. → Same text, line breaks in place, toast "Text copied", the capture is in History.
+- [ ] Capture, then press ⇧⌘C. → Same as above.
+- [ ] Press ⌥⇧T and drag over text. → The text is copied on mouse-up; no toolbar appears.
+- [ ] Capture with the toolbar up, then press ⌥⇧T. → The text of the current selection is copied.
+- [ ] Text in Russian, German, French (no setting changed). → Recognised. Note which languages fail (Armenian probably does).
+- [ ] Redact one word, then Copy text. → That word is not in the pasted text.
+- [ ] Select an area with no text (a photo or empty space), then Copy text. → "No text found…", the overlay stays open; a new selection tries again.
+- [ ] History: hover a card → Copy text; right-click → Copy text; open the preview → ⇧⌘C. → Text copied each time. A GIF card has no Copy text.
+- [ ] Scrolling capture of a long page → editor window → Copy text. → All the text, top to bottom, nothing doubled or missing at the joins.
+- [ ] Small text (10–11 px), code in Terminal, light grey on white. → Note how good the result is.
+- [ ] Settings → Shortcuts shows "Copy text"; change it and use the new combo. → Works.
+- [ ] Arc / Radial toolbar near the bottom of the screen: open More so it lies over the selection's bottom edge. → Every item can be clicked.
+
 ### Tray and Dock
 
 - [ ] The menu bar icon is visible in both light and dark menu bars, and in the notch area.
@@ -122,6 +138,13 @@ Setup: a build from the CI artifact or `npm run tauri build` on Windows. Status:
 - [ ] Sleep and wake (Start → Power → Sleep), then press every shortcut. → They all work.
 - [ ] Lock the screen with Win+L, unlock, then capture. → It works.
 - [ ] Run Freezr for a day. → No growing memory in Task Manager.
+
+### Copy text (OCR)
+
+- [ ] Capture text, then toolbar Copy text, then paste in Notepad. → Same text. If it says "not available", add an OCR language in Settings → Time & language → Language and try again.
+- [ ] Alt+Shift+T, drag over text. → Copied on mouse-up.
+- [ ] History → Copy text on a card. → Text copied.
+- [ ] A long scrolling capture → Copy text. → All the text (Windows reads at most about 2600 px at a time; tiles must join cleanly).
 
 ### Tray
 

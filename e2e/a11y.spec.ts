@@ -99,10 +99,12 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
-test("axe: editor toolbar", async ({ page, overlay }) => {
+test("axe: editor toolbar", async ({ page, overlay, toolbar }) => {
   await overlay.open();
   await page.keyboard.press("ControlOrMeta+a");
   await expect(overlay.editor).toBeVisible();
+  // Measure the colours after the fade-in, not halfway through it.
+  await expect(toolbar.root).toHaveAttribute("data-phase", "open");
   expect(await seriousViolations(page, '[role="toolbar"]')).toEqual([]);
 });
 

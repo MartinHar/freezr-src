@@ -113,7 +113,8 @@ test("context menu deletes after confirmation, and Undo restores", async ({
   await history.card("11:00").click({ button: "right" });
   const menu = page.getByRole("menu");
   await expect(menu.getByRole("menuitem")).toHaveText([
-    /Copy/,
+    /^Copy⌘C|^CopyCtrl\+C/,
+    /Copy text/,
     /Save as…/,
     /Open in editor/,
     mac ? /Show in Finder/ : /Show in Explorer/,
@@ -323,4 +324,41 @@ test.describe("at the default window size (880 × 620)", () => {
     await history.search.fill("?");
     await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toHaveCount(0);
   });
+});
+
+test("Copy text: hover bar, menu and ⇧⌘C; not offered for GIFs", async ({
+  page,
+  history,
+  ipc,
+  mod,
+}) => {
+  await history.open();
+  const c = history.card("09:00").first();
+  await c.hover();
+  await c.getByRole("button", { name: "Copy text" }).click();
+  expect(await ipc.calls("historyCopyText")).toEqual([[5]]);
+  await expect(page.getByRole("status")).toHaveText("Text copied");
+
+  await history.card("11:00").click({ button: "right" });
+  await page
+    .getByRole("menu")
+    .getByRole("menuitem", { name: /Copy text/ })
+    .click();
+  expect(await ipc.calls("historyCopyText")).toEqual([[5], [7]]);
+
+  await history.card("11:00").locator(".hcard-main").click();
+  await page.keyboard.press(`Shift+${mod}+c`);
+  expect(await ipc.calls("historyCopyText")).toEqual([[5], [7], [7]]);
+  expect(await ipc.calls("historyCopy")).toEqual([]);
+
+  const gif = history.card("09:15");
+  await gif.hover();
+  await expect(gif.getByRole("button", { name: "Copy text" })).toHaveCount(0);
+  await ipc.failNext(
+    "historyCopyText",
+    "No text found here. Select an area with text, or use Copy for the image.",
+  );
+  await c.hover();
+  await c.getByRole("button", { name: "Copy text" }).click();
+  await expect(page.getByRole("alert")).toContainText("No text found");
 });

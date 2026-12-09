@@ -31,6 +31,7 @@ export function shortcutSheet(
         { keys: fmt(hotkeys.captureRegion), action: "Capture an area" },
         { keys: fmt(hotkeys.captureScrolling), action: "Scrolling capture" },
         { keys: fmt(hotkeys.record), action: "Record a GIF (press again to stop)" },
+        { keys: fmt(hotkeys.captureText), action: "Copy the text in an area" },
         { keys: fmt(hotkeys.openHistory), action: "Open History" },
       ]
     : [];
@@ -72,6 +73,7 @@ export function shortcutSheet(
       title: "Finishing",
       entries: [
         { keys: `${mod}C`, action: "Copy" },
+        { keys: `${shift}${mod}C`, action: "Copy text" },
         { keys: `${mod}S`, action: "Save" },
         { keys: `${shift}${mod}S`, action: "Save as…" },
       ],
@@ -82,6 +84,7 @@ export function shortcutSheet(
         { keys: "↑ ↓ ← →", action: "Move between captures" },
         { keys: "Enter", action: "Open the preview" },
         { keys: `${mod}C`, action: "Copy" },
+        { keys: `${shift}${mod}C`, action: "Copy text" },
         { keys: `${mod}S`, action: "Save as…" },
         { keys: "E", action: "Open in editor" },
         { keys: `${mod}R`, action: mac ? "Show in Finder" : "Show in Explorer" },

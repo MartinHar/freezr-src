@@ -281,11 +281,27 @@ pub fn claim_selection(app: AppHandle, display_id: u32) {
 /// Copy text to the clipboard (colour picker hex value).
 #[tauri::command]
 pub fn copy_text(text: String) -> Result<(), String> {
+    set_clipboard_text(text)
+}
+
+fn set_clipboard_text(text: String) -> Result<(), String> {
     arboard::Clipboard::new()
         .and_then(|mut c| c.set_text(text))
         .map_err(|e| {
             format!("Freezr could not copy to the clipboard. Try again, or save it instead. ({e})")
         })
+}
+
+/// Text recognition on a background thread (it takes 0.1–2 s). Gives the
+/// image back for history.
+async fn recognize(image: RgbaImage) -> Result<(RgbaImage, String), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let text = crate::ocr::recognize_text(&image);
+        (image, text)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|(image, text)| text.map(|t| (image, t)).map_err(|e| e.to_string()))
 }
 
 // ---------------------------------------------------------------------------
@@ -407,6 +423,33 @@ pub async fn copy_image(
         display,
         toast::ToastPayload {
             message: "Copied to clipboard".into(),
+            reveal_path: None,
+        },
+    );
+    Ok(())
+}
+
+/// Copy the text in the flattened image (SPEC F12), close the overlay or
+/// editor window, show a toast. The image is recorded in history like a copy.
+/// No text found (or an error): the message is shown and the window stays.
+#[tauri::command]
+pub async fn copy_image_text(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let (image, display) = read_image(&request)?;
+    let (image, text) = recognize(image).await?;
+    set_clipboard_text(text)?;
+    let saving = saving_settings(&app)?;
+    let image = sized_for_saving(&app, image, display, &saving);
+    record_in_history(&app, &window, image, None);
+    finish_with_toast(
+        &app,
+        &window,
+        display,
+        toast::ToastPayload {
+            message: "Text copied".into(),
             reveal_path: None,
         },
     );
@@ -711,6 +754,14 @@ pub fn history_clear(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub async fn history_copy(app: AppHandle, id: i64) -> Result<(), String> {
     history::copy(&app, id)
+}
+
+/// Copy the text in a stored capture (SPEC F12).
+#[tauri::command]
+pub async fn history_copy_text(app: AppHandle, id: i64) -> Result<(), String> {
+    let image = history::load_for_text(&app, id)?;
+    let (_, text) = recognize(image).await?;
+    set_clipboard_text(text)
 }
 
 /// "Save as…": one item asks for a file name, several ask for a folder.

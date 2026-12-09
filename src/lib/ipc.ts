@@ -15,6 +15,7 @@ export interface Settings {
     captureRegion: string;
     captureScrolling: string;
     record: string;
+    captureText: string;
     openHistory: string;
   };
   saving: {
@@ -70,7 +71,8 @@ export type SettingsPatch = {
   [K in Exclude<keyof Settings, "shortcuts">]?: Partial<Settings[K]>;
 };
 
-export type HotkeyAction = "capture_region" | "capture_scrolling" | "record" | "open_history";
+export type HotkeyAction =
+  "capture_region" | "capture_scrolling" | "record" | "capture_text" | "open_history";
 
 /** One row of Settings → Shortcuts. */
 export interface HotkeyStatus {
@@ -145,6 +147,8 @@ export interface FrameMeta {
   scrolling: boolean;
   /** Started with the record hotkey: confirming the selection records it. */
   recording: boolean;
+  /** Started with the "Copy text" hotkey: the selection's text is copied on mouse-up. */
+  text: boolean;
 }
 
 /**
@@ -283,6 +287,16 @@ function imageRequest(image: RawImage, displayId: number, extra: Record<string, 
 export function copyImage(image: RawImage, displayId: number): Promise<void> {
   const { bytes, headers } = imageRequest(image, displayId);
   return invoke<void>("copy_image", bytes, { headers });
+}
+
+/**
+ * Recognise the text in the image and copy it (SPEC F12). On success Rust
+ * closes the overlay and shows "Text copied"; with no text it rejects with a
+ * message and the overlay stays open.
+ */
+export function copyImageText(image: RawImage, displayId: number): Promise<void> {
+  const { bytes, headers } = imageRequest(image, displayId);
+  return invoke<void>("copy_image_text", bytes, { headers });
 }
 
 /**
@@ -501,6 +515,11 @@ export function onRecordHotkey(handler: () => void): Promise<UnlistenFn> {
   return listen<null>("record-hotkey", () => handler());
 }
 
+/** The "Copy text" hotkey while an overlay is open: copy the selection's text. */
+export function onTextHotkey(handler: () => void): Promise<UnlistenFn> {
+  return listen<null>("text-hotkey", () => handler());
+}
+
 // ---------------------------------------------------------------------------
 // History (step 09)
 
@@ -583,6 +602,11 @@ export function historyClear(): Promise<void> {
 /** Images go on the clipboard as image data, GIFs as a file. */
 export function historyCopy(id: number): Promise<void> {
   return invoke<void>("history_copy", { id });
+}
+
+/** Copy the text in a stored capture (SPEC F12). */
+export function historyCopyText(id: number): Promise<void> {
+  return invoke<void>("history_copy_text", { id });
 }
 
 /** One item: file dialog; several: folder dialog. Resolves with the number saved (0 = cancelled). */

@@ -299,6 +299,7 @@ export function Overlay({ displayId }: Props) {
             clearToken={clearToken}
             scrollIntent={meta.scrolling}
             recordIntent={meta.recording}
+            textIntent={meta.text}
           />
         )}
         {countdown && countdown.left > 0 && (

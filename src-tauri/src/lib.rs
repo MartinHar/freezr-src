@@ -4,6 +4,7 @@ mod flow_tests;
 mod history;
 mod hotkeys;
 mod ipc;
+mod ocr;
 mod output;
 mod overlay;
 mod record;
@@ -202,6 +203,7 @@ pub fn run() {
             ipc::claim_selection,
             ipc::copy_text,
             ipc::copy_image,
+            ipc::copy_image_text,
             ipc::save_image,
             ipc::reveal_file,
             ipc::default_save_folder,
@@ -227,6 +229,7 @@ pub fn run() {
             ipc::history_purge,
             ipc::history_clear,
             ipc::history_copy,
+            ipc::history_copy_text,
             ipc::history_save_as,
             ipc::history_reveal,
             ipc::history_open_in_editor,

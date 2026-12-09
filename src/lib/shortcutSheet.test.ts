@@ -5,6 +5,7 @@ import { shortcutSheet } from "./shortcutSheet";
 const HOTKEYS = {
   captureRegion: "CmdOrCtrl+Shift+X",
   captureScrolling: "Alt+Shift+S",
+  captureText: "Alt+Shift+T",
   record: "Alt+Shift+R",
   openHistory: "Alt+Shift+H",
 };
@@ -26,7 +27,16 @@ describe("shortcutSheet", () => {
   it("uses Ctrl and Del on Windows", () => {
     const sheet = shortcutSheet("other", HOTKEYS);
     const finishing = sheet.find((s) => s.title === "Finishing")!;
-    expect(finishing.entries.map((e) => e.keys)).toEqual(["Ctrl+C", "Ctrl+S", "Shift+Ctrl+S"]);
+    expect(finishing.entries.map((e) => e.keys)).toEqual([
+      "Ctrl+C",
+      "Shift+Ctrl+C",
+      "Ctrl+S",
+      "Shift+Ctrl+S",
+    ]);
+    const anywhere = sheet.find((s) => s.title === "Anywhere")!;
+    expect(anywhere.entries.find((e) => e.action.startsWith("Copy the text"))?.keys).toBe(
+      "Alt+Shift+T",
+    );
     const history = sheet.find((s) => s.title === "History")!;
     expect(history.entries.find((e) => e.action === "Delete")?.keys).toBe("Del");
     expect(history.entries.find((e) => e.action.startsWith("Show in"))?.action).toBe(

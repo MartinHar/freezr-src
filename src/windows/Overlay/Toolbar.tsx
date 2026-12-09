@@ -17,6 +17,7 @@ import {
   FolderDown,
   MoreHorizontal,
   Redo2,
+  ScanText,
   ScrollText,
   Video,
   Undo2,
@@ -58,6 +59,8 @@ export interface ToolbarProps {
   onCopy: () => void;
   onSave: () => void;
   onSaveAs: () => void;
+  /** Copy the text in the selection (SPEC F12). */
+  onCopyText?: () => void;
   /** A copy or save is running: the actions are disabled. */
   busy: boolean;
   /** Start scrolling capture with this selection (overlay only). */
@@ -429,6 +432,16 @@ export const Toolbar = forwardRef<HTMLDivElement, Props>(function Toolbar(props,
       )}
 
       <div className="tb-group tb-actions" inert={hidden} aria-hidden={hidden || undefined}>
+        {props.onCopyText && (
+          <IconButton
+            label="Copy text"
+            shortcut={`${shift}${mod}C`}
+            disabled={props.busy}
+            onClick={props.onCopyText}
+          >
+            <ScanText size={18} />
+          </IconButton>
+        )}
         <button
           type="button"
           className={copied ? "tb-button tb-primary tb-copied" : "tb-button tb-primary"}

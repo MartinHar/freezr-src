@@ -13,6 +13,7 @@ async function getSettingsValue(): Promise<Settings> {
     shortcuts: {
       captureRegion: "Alt+Shift+K",
       captureScrolling: "Alt+Shift+S",
+      captureText: "Alt+Shift+T",
       record: "Alt+Shift+R",
       openHistory: "Alt+Shift+H",
     },

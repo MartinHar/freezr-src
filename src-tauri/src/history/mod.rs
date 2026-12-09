@@ -309,6 +309,15 @@ pub fn load_for_editor(app: &AppHandle, id: i64) -> Result<(Kind, RgbaImage), St
     Ok((item.kind, load_image(&path)?))
 }
 
+/// The stored image of an item, for text recognition (not for recordings).
+pub fn load_for_text(app: &AppHandle, id: i64) -> Result<RgbaImage, String> {
+    let (item, path) = item(app, id)?;
+    if item.kind == Kind::Gif {
+        return Err("Text can't be copied from a recording. Use a screenshot instead.".into());
+    }
+    load_image(&path)
+}
+
 /// Files for a native drag of one item: a link (or copy) of the stored file
 /// with its friendly name (`snap_…png`) in the app's temp folder, and the
 /// thumbnail as the drag image. The temp folder is emptied on the next drag

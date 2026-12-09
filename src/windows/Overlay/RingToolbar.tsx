@@ -6,6 +6,7 @@ import {
   FolderDown,
   MoreHorizontal,
   Redo2,
+  ScanText,
   ScrollText,
   Undo2,
   Video,
@@ -205,6 +206,18 @@ export function RingToolbar(props: Props) {
             />
           )}
           <div className="tb-menu-sep" role="separator" />
+          {props.onCopyText && (
+            <MenuItem
+              icon={<ScanText size={18} />}
+              label="Copy text"
+              shortcut={`${shift}${mod}C`}
+              disabled={props.busy}
+              onClick={() => {
+                setOpen(null);
+                props.onCopyText?.();
+              }}
+            />
+          )}
           <MenuItem
             icon={<FolderDown size={18} />}
             label="Save as…"

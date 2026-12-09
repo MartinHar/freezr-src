@@ -29,7 +29,7 @@ test("Copy turns into Copied for a moment without changing its width", async ({
   scrollEditor,
 }) => {
   await scrollEditor.open();
-  const copy = toolbar.root.getByRole("button", { name: "Copy" });
+  const copy = toolbar.root.getByRole("button", { name: "Copy", exact: true });
   const before = (await copy.boundingBox())!.width;
   const barBefore = (await toolbar.root.boundingBox())!.width;
   await copy.click();
@@ -37,7 +37,9 @@ test("Copy turns into Copied for a moment without changing its width", async ({
   await expect(copied).toBeVisible();
   expect((await copied.boundingBox())!.width).toBe(before);
   expect((await toolbar.root.boundingBox())!.width).toBe(barBefore);
-  await expect(toolbar.root.getByRole("button", { name: "Copy" })).toBeVisible({ timeout: 3000 });
+  await expect(toolbar.root.getByRole("button", { name: "Copy", exact: true })).toBeVisible({
+    timeout: 3000,
+  });
 });
 
 test("the view scrolls and an annotation lands where it was drawn", async ({
