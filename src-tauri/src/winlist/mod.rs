@@ -30,6 +30,7 @@ pub struct Bounds {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Units {
     /// Logical points (macOS).
+    #[cfg_attr(all(not(test), target_os = "windows"), allow(dead_code))]
     Logical,
     /// Physical pixels (Windows, per-monitor DPI aware).
     #[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]

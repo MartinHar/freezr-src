@@ -53,6 +53,7 @@ impl Word {
 
 /// Split `text` at whitespace: each word with its UTF-16 range `(start, len)`
 /// (what macOS asks for to measure a word's box).
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
 pub fn utf16_words(text: &str) -> Vec<(&str, usize, usize)> {
     let mut out = Vec::new();
     let mut pos = 0;
