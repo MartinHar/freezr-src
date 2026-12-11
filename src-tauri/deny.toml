@@ -29,7 +29,14 @@ allow = [
 multiple-versions = "allow"
 
 [advisories]
-ignore = []
+# Only "unmaintained" notices with no replacement version, never vulnerabilities.
+ignore = [
+  { id = "RUSTSEC-2026-0543", reason = "chrono: unmaintained, no known vulnerability; only formats local dates" },
+  { id = "RUSTSEC-2024-0370", reason = "proc-macro-error: Linux only (through Tauri), not in the macOS or Windows app" },
+  { id = "RUSTSEC-2026-0370", reason = "zvariant: Linux only (through Tauri), not in the macOS or Windows app" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names: Linux only (through Tauri), not in the macOS or Windows app" },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: Linux only (through Tauri), not in the macOS or Windows app" },
+]
 
 [sources]
 unknown-registry = "deny"

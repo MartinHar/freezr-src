@@ -683,11 +683,8 @@ pub fn save(app: &AppHandle, folder: &Path, path: Option<PathBuf>) -> Result<Pat
 /// (`copied/`, only the latest one) so pasting works after the window closes.
 pub fn copy_file(app: &AppHandle) -> Result<(), String> {
     let (gif, display, generation) = ready_gif(app)?;
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| e.to_string())?
-        .join("copied");
+    let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    let dir = crate::output::copied_dir(&cache);
     crate::output::clean_dir(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| crate::output::io_error(&e, &dir).to_string())?;
     let dest = dir.join(format!(

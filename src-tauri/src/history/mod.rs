@@ -329,7 +329,7 @@ pub fn drag_files(app: &AppHandle, id: i64) -> Result<(PathBuf, PathBuf), String
         .with(|s| Ok(s.resolve(&item.thumb_path)))?
         .unwrap_or_else(|| path.clone());
     let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
-    let dir = output::temp_dir(&cache).join("drag");
+    let dir = output::drag_dir(&cache);
     output::clean_dir(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let dest = dir.join(suggested_name(&item));

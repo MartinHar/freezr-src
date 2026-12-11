@@ -74,7 +74,7 @@ export function HistorySettings({ settings, onChanged }: Props) {
         <SettingRow
           id="history-off-label"
           label="Don't keep history"
-          hint="Captures can contain passwords or personal data. When on, new captures are not stored."
+          hint="Captures can contain passwords or personal data and are stored unencrypted on this computer. When on, new captures are not stored."
         >
           <Switch
             labelledBy="history-off-label"

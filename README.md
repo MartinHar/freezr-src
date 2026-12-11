@@ -1,11 +1,11 @@
 # Freezr (source)
 
-Private source code of [Freezr](https://github.com/MartinHar/freezr), a screenshot and
+Source code of [Freezr](https://github.com/MartinHar/freezr), a screenshot and
 annotation tool for macOS and Windows. Built with Tauri 2, Rust, React and TypeScript.
 
 Users download Freezr from the public repository
 **[MartinHar/freezr](https://github.com/MartinHar/freezr)**, which holds the README for users,
-the releases and the issue tracker. This repository is not public.
+the releases and the issue tracker. The source can be read here, but it is not open source.
 
 ## Build
 

@@ -53,7 +53,7 @@ test("select → blur → ⌘S saves with the blur baked in", async ({ page, ove
   expect(saveAs).toBe(false);
 
   // The grid lines inside the blur are gone: no pixel on a grid line keeps
-  // its white value (pixelation averages it with the coloured squares).
+  // its white value (the blur is drawn without any detail of the frame).
   for (const [x, y] of [
     [500, 410],
     [450, 500],

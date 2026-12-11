@@ -109,28 +109,94 @@ export function snapOut(rect: BoxObject["rect"]): BoxObject["rect"] {
   };
 }
 
+/** Blur samples the area at most this finely to find its average colour. */
+const BLUR_SAMPLES = 32;
+/** The average colour is rounded to this many levels per channel. */
+const BLUR_LEVELS = 16;
+/** Blur blocks are up to this much lighter or darker than the average. */
+const BLUR_SHADE = 22;
+
+/** A fixed pseudo-random number in -1…1 for a block. Depends on its place only. */
+function blockNoise(col: number, row: number): number {
+  let h = Math.imul(col + 1, 0x9e3779b1) ^ Math.imul(row + 1, 0x85ebca77);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+  return ((h ^ (h >>> 15)) >>> 0) / 0x7fffffff - 1;
+}
+
 /**
- * Pixelate the frame under `rect`: shrink to one pixel per block, then scale
- * back up without smoothing. Done on the real pixels, so it bakes into export.
+ * Blur: cover `rect` with a mosaic that looks pixelated but holds no detail of
+ * what is under it. A real mosaic keeps the average of every block, and short
+ * text (card numbers, passwords) can be worked out from those. Here the only
+ * thing taken from the frame is one rough average colour for the whole area;
+ * the pattern is made up from the block positions. It bakes into export.
  */
 function pixelate(ctx: CanvasRenderingContext2D, rect: BoxObject["rect"], opts: RenderOptions) {
   const block = Math.max(2, Math.round(BLUR_BLOCK * opts.scale));
-  const sw = Math.max(1, Math.round(rect.width / block));
-  const sh = Math.max(1, Math.round(rect.height / block));
-  const small = opts.source ? (opts.createCanvas?.(sw, sh) ?? defaultCanvas(sw, sh)) : null;
+  const cols = Math.max(1, Math.round(rect.width / block));
+  const rows = Math.max(1, Math.round(rect.height / block));
+  const scratch = (w: number, h: number) => opts.createCanvas?.(w, h) ?? defaultCanvas(w, h);
+  const color = opts.source ? averageColor(opts.source, rect, scratch) : null;
+  const small = color ? scratch(cols, rows) : null;
   const sctx = small?.getContext("2d");
-  if (!opts.source || !small || !sctx) {
+  if (!color || !small || !sctx) {
     // Without the pixels, cover the area completely (never show what is under it).
     ctx.fillStyle = "#808080";
     ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
     return;
   }
-  sctx.imageSmoothingEnabled = true;
-  sctx.drawImage(opts.source, rect.x, rect.y, rect.width, rect.height, 0, 0, sw, sh);
+  // Keep the pattern visible on white and on black: shift the middle inwards.
+  const base = color.map((c) => Math.min(255 - BLUR_SHADE, Math.max(BLUR_SHADE, c)));
+  const image = sctx.createImageData(cols, rows);
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const shade = Math.round(blockNoise(col, row) * BLUR_SHADE);
+      const i = (row * cols + col) * 4;
+      for (let c = 0; c < 3; c++) image.data[i + c] = base[c] + shade;
+      image.data[i + 3] = 255;
+    }
+  }
+  sctx.putImageData(image, 0, 0);
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(small as CanvasImageSource, 0, 0, sw, sh, rect.x, rect.y, rect.width, rect.height);
+  ctx.drawImage(
+    small as CanvasImageSource,
+    0,
+    0,
+    cols,
+    rows,
+    rect.x,
+    rect.y,
+    rect.width,
+    rect.height,
+  );
   ctx.restore();
+}
+
+/** One rough (rounded) average colour of the frame under `rect`. */
+function averageColor(
+  source: CanvasImageSource,
+  rect: BoxObject["rect"],
+  scratch: (width: number, height: number) => ScratchCanvas | null,
+): number[] | null {
+  const w = Math.max(1, Math.min(BLUR_SAMPLES, rect.width));
+  const h = Math.max(1, Math.min(BLUR_SAMPLES, rect.height));
+  const canvas = scratch(w, h);
+  const ctx = canvas?.getContext("2d");
+  if (!ctx) return null;
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(source, rect.x, rect.y, rect.width, rect.height, 0, 0, w, h);
+  const { data } = ctx.getImageData(0, 0, w, h);
+  const sum = [0, 0, 0];
+  let count = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] === 0) continue; // outside the frame
+    for (let c = 0; c < 3; c++) sum[c] += data[i + c];
+    count++;
+  }
+  if (count === 0) return null;
+  const step = 255 / (BLUR_LEVELS - 1);
+  return sum.map((v) => Math.round(Math.round(v / count / step) * step));
 }
 
 function drawStroke(ctx: CanvasRenderingContext2D, o: StrokeObject) {

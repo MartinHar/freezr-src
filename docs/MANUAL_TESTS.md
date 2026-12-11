@@ -106,6 +106,13 @@ Copy a capture with arrows, text and a blur (⌘C in the editor), then paste it 
 - [ ] Settings → Shortcuts shows "Copy text"; change it and use the new combo. → Works.
 - [ ] Arc / Radial toolbar near the bottom of the screen: open More so it lies over the selection's bottom edge. → Every item can be clicked.
 
+### Security fixes (after 1.1.0)
+
+- [ ] **Windows still load.** Open Settings and History, take a capture, do a scrolling capture, record a GIF. → Every window shows its content: thumbnails, the stitched image, the GIF preview, the accent colour.
+- [ ] **Folder picker.** Settings → Saving → choose a folder. → The picker opens and the folder is used.
+- [ ] **Blur.** Blur a line of text, then a photo. → A mosaic in roughly the area's colour; nothing of the text or photo can be made out. It does not flicker while dragging.
+- [ ] **Clear history.** Record a GIF and copy it, drag a capture from History to the Desktop, then Settings → Clear history. → `~/Library/Caches/com.martinhar.freezr/copied` and `…/tmp/drag` are empty.
+
 ### Tray and Dock
 
 - [ ] The menu bar icon is visible in both light and dark menu bars, and in the notch area.

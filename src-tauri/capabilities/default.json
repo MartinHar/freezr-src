@@ -16,8 +16,6 @@
     "rec-result"
   ],
   "permissions": [
-    "core:default",
-    "opener:default",
-    "dialog:allow-open"
+    "core:default"
   ]
 }

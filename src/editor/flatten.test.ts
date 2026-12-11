@@ -106,6 +106,29 @@ describe("flatten", () => {
     expect(outPixel(out, 100, 5)).toEqual(sourcePixel(src, 130, 25));
   });
 
+  it("blur holds no detail: different text under it gives the same pixels", () => {
+    const rect = { x: 40, y: 30, width: 80, height: 40 };
+    const blur: Annotation = { id: "b", type: "blur", style: STYLE, rect };
+    // The same amount of ink in different places, like two different numbers.
+    const withInk = (xs: number[]) => {
+      const canvas = createCanvas(200, 120);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, 200, 120);
+      ctx.fillStyle = "#000000";
+      for (const x of xs) ctx.fillRect(x, 40, 5, 20);
+      return flatten(canvas as unknown as PixelCanvas, SEL, [blur], opts);
+    };
+    const one = withInk([45, 60, 75]);
+    const two = withInk([55, 90, 110]);
+    expect(one.data.every((v, i) => v === two.data[i])).toBe(true);
+    // It still looks like a mosaic, not one flat colour.
+    const colors = new Set<string>();
+    for (let y = 10; y < 50; y += 20)
+      for (let x = 10; x < 90; x += 20) colors.add(outPixel(one, x, y).join());
+    expect(colors.size).toBeGreaterThan(3);
+  });
+
   it("leaves rulers out when the export setting is off", () => {
     const src = frame();
     const ruler: Annotation = {

@@ -415,6 +415,24 @@ pub fn temp_dir(cache_dir: &Path) -> PathBuf {
     cache_dir.join("tmp")
 }
 
+/// The latest copied recording, which the clipboard points at.
+pub fn copied_dir(cache_dir: &Path) -> PathBuf {
+    cache_dir.join("copied")
+}
+
+/// The file of the last drag out of History.
+pub fn drag_dir(cache_dir: &Path) -> PathBuf {
+    temp_dir(cache_dir).join("drag")
+}
+
+/// Delete the copies of captures kept outside the history folder (the last
+/// copied recording and the last dragged file), so "Clear history" leaves no
+/// capture behind. Frames of a running recording are not touched.
+pub fn clean_copies(cache_dir: &Path) {
+    clean_dir(&copied_dir(cache_dir));
+    clean_dir(&drag_dir(cache_dir));
+}
+
 /// Delete everything in `dir` (the folder itself stays). Never follows
 /// symbolic links: a link is removed, not what it points to; a `dir` that is
 /// itself a link is left alone. Errors are ignored: a file that is still in
@@ -444,6 +462,20 @@ pub fn clean_dir(dir: &Path) {
 mod tests {
     use super::*;
     use chrono::NaiveDate;
+
+    #[test]
+    fn clean_copies_removes_copied_and_dragged_files_only() {
+        let cache = temp_folder("clean-copies");
+        let frames = temp_dir(&cache).join("rec_1");
+        for dir in [&copied_dir(&cache), &drag_dir(&cache), &frames] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("a.gif"), b"x").unwrap();
+        }
+        clean_copies(&cache);
+        assert!(!copied_dir(&cache).join("a.gif").exists());
+        assert!(!drag_dir(&cache).join("a.gif").exists());
+        assert!(frames.join("a.gif").exists(), "a running recording stays");
+    }
 
     fn time() -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 3, 7)

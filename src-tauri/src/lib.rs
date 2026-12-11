@@ -147,9 +147,12 @@ pub fn run() {
             if let Err(e) = toast::create(handle) {
                 eprintln!("[freezr] could not create the toast window: {e}");
             }
-            // Leftovers from a crash or a killed process.
+            // Leftovers from a crash or a killed process, and the last copied GIF.
             if let Ok(cache) = handle.path().app_cache_dir() {
-                std::thread::spawn(move || output::clean_dir(&output::temp_dir(&cache)));
+                std::thread::spawn(move || {
+                    output::clean_dir(&output::temp_dir(&cache));
+                    output::clean_copies(&cache);
+                });
             }
 
             let launched_before = store

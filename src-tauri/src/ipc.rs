@@ -851,6 +851,9 @@ pub fn history_purge(state: State<'_, HistoryState>, ids: Vec<i64>) -> Result<()
 #[tauri::command]
 pub fn history_clear(app: AppHandle) -> Result<(), String> {
     app.state::<HistoryState>().with(|s| s.clear())?;
+    if let Ok(cache) = app.path().app_cache_dir() {
+        output::clean_copies(&cache);
+    }
     history::emit_changed(&app, Changed::default());
     Ok(())
 }

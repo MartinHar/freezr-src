@@ -6,6 +6,18 @@ All notable changes to Freezr. The format follows
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-11
+
+### Security
+
+- **Blur** no longer keeps any detail of what is under it. Before, short text such as card
+  numbers could sometimes be worked out from the blurred blocks. Blur passwords and numbers
+  again in images you made with an older version, or use Redact.
+- **Clear history** also deletes the last copied recording and the last file dragged out of
+  History. Both are deleted at start-up too, so copy a recording again after restarting Freezr.
+- The app's windows can no longer load anything from the internet or open links by themselves.
+- Updated libraries with known vulnerabilities (cookie, serde_json, url).
+
 ## [1.1.0] - 2026-12-09
 
 ### Added
